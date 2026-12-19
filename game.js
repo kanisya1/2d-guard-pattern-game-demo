@@ -2412,6 +2412,7 @@ const LEVEL_DEFINITIONS = [
     name: "OMEGA SANCTUM",
     parTime: 90,
     timeLimit: 125,
+    requireAllKeys: true,
     requireAllSwitches: true,
     worldWidth: 1280,
     worldHeight: 720,
@@ -2542,6 +2543,153 @@ const LEVEL_DEFINITIONS = [
         detectionRate: 1.8,
         suspicionDecay: 0.52,
         pauseDuration: 0.4
+      }
+    ]
+  },
+  {
+    id: 5,
+    code: "SECTOR 05",
+    name: "APEX CORE",
+    parTime: 95,
+    timeLimit: 135,
+    requireAllKeys: true,
+    requireAllSwitches: true,
+    worldWidth: 1280,
+    worldHeight: 720,
+    playerSpawn: { x: 80, y: 360 },
+    exitZone: { x: 1170, y: 325, w: 70, h: 70 },
+    corridors: [
+      { x: 34, y: 34, w: 140, h: 652 },
+      { x: 234, y: 34, w: 320, h: 170 },
+      { x: 234, y: 264, w: 320, h: 192 },
+      { x: 234, y: 516, w: 320, h: 170 },
+      { x: 614, y: 34, w: 260, h: 652 },
+      { x: 934, y: 34, w: 310, h: 200 },
+      { x: 934, y: 294, w: 310, h: 132 },
+      { x: 934, y: 486, w: 310, h: 200 }
+    ],
+    walls: [
+      { x: 190, y: 16, w: 32, h: 240 },
+      { x: 190, y: 464, w: 32, h: 240 },
+      { x: 222, y: 220, w: 320, h: 32 },
+      { x: 222, y: 468, w: 320, h: 32 },
+      { x: 560, y: 16, w: 32, h: 170 },
+      { x: 560, y: 290, w: 32, h: 140 },
+      { x: 560, y: 534, w: 32, h: 170 },
+      { x: 890, y: 16, w: 32, h: 274 },
+      { x: 890, y: 430, w: 32, h: 274 }
+    ],
+    lockedGates: [
+      { id: "gate-5a", x: 560, y: 186, w: 32, h: 104, label: "APEX DOOR A" },
+      { id: "gate-5b", x: 560, y: 430, w: 32, h: 104, label: "APEX DOOR B" },
+      { id: "gate-5c", x: 890, y: 290, w: 32, h: 140, label: "CORE VAULT" }
+    ],
+    keys: [
+      { id: "key-5a", x: 390, y: 110, unlocksGate: "gate-5a", label: "KEY A", color: "#fbbf24" },
+      { id: "key-5b", x: 390, y: 605, unlocksGate: "gate-5b", label: "KEY B", color: "#38bdf8" },
+      { id: "key-5c", x: 740, y: 110, unlocksGate: "gate-5c", label: "KEY C", color: "#a78bfa" }
+    ],
+    movingBarriers: [
+      { id: "barrier-5a", x: 194, y: 268, w: 24, h: 42, axis: "y", range: 52, speed: 1.7, phase: 0.3, label: "BARRIER X1" },
+      { id: "barrier-5b", x: 710, y: 470, w: 42, h: 24, axis: "x", range: 54, speed: 1.85, phase: 1.2, label: "BARRIER X2" }
+    ],
+    obstacles: [
+      { x: 72, y: 180, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 360, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 715, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 710, y: 580, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-5b" }
+    ],
+    hideZones: [
+      { x: 46, y: 540, w: 62, h: 48, kind: "locker", label: "LOCKER 5A" },
+      { x: 256, y: 135, w: 58, h: 50, kind: "cover", label: "COVER" },
+      { x: 480, y: 335, w: 62, h: 48, kind: "locker", label: "LOCKER 5B" },
+      { x: 635, y: 250, w: 58, h: 50, kind: "cover", label: "COVER" },
+      { x: 960, y: 120, w: 62, h: 48, kind: "locker", label: "LOCKER 5C" },
+      { x: 960, y: 540, w: 58, h: 50, kind: "cover", label: "COVER" }
+    ],
+    lights: [
+      { x: 80, y: 360, radius: 165, color: "34, 211, 238", intensity: 0.22 },
+      { x: 390, y: 110, radius: 170, color: "245, 158, 11", intensity: 0.18 },
+      { x: 740, y: 360, radius: 185, color: "56, 189, 248", intensity: 0.2 },
+      { x: 1205, y: 360, radius: 175, color: "16, 185, 129", intensity: 0.24 }
+    ],
+    objectives: [
+      { id: "intel-1", x: 100, y: 80 },
+      { id: "intel-2", x: 100, y: 640 },
+      { id: "intel-3", x: 390, y: 290 },
+      { id: "intel-4", x: 740, y: 220 },
+      { id: "intel-5", x: 1100, y: 110 },
+      { id: "intel-6", x: 1100, y: 600 }
+    ],
+    laserZones: [
+      { id: "laser-5n", x: 940, y: 140, w: 18, h: 90, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 1.8, phaseOffset: 0.4, switchId: "sw-5n", label: "LASER A1" },
+      { id: "laser-5s", x: 940, y: 490, w: 18, h: 90, orientation: "vertical", active: true, onDuration: 2.7, offDuration: 1.7, phaseOffset: 1.1, switchId: "sw-5s", label: "LASER A2" }
+    ],
+    switches: [
+      { id: "sw-5n", x: 825, y: 180, w: 26, h: 26, targetLaserId: "laser-5n", activated: false, label: "LASER SW-N" },
+      { id: "sw-5s", x: 825, y: 510, w: 26, h: 26, targetLaserId: "laser-5s", activated: false, label: "LASER SW-S" }
+    ],
+    guards: [
+      {
+        id: "s5-west-sentinel",
+        patrolPattern: "vertical",
+        waypoints: [{ x: 142, y: 110 }, { x: 142, y: 600 }],
+        patrolBounds: { x: 40, y: 60, w: 138, h: 590 },
+        patrolMode: "pingpong",
+        speed: 102,
+        turnSpeed: 5.2,
+        fov: Math.PI / 2.9,
+        visionRange: 180,
+        detectionRate: 1.5,
+        suspicionDecay: 0.58,
+        pauseDuration: 0.48
+      },
+      {
+        id: "s5-mid-vertical",
+        patrolPattern: "vertical",
+        waypoints: [{ x: 645, y: 90 }, { x: 645, y: 630 }],
+        patrolBounds: { x: 610, y: 50, w: 120, h: 610 },
+        patrolMode: "pingpong",
+        speed: 114,
+        turnSpeed: 5.4,
+        fov: Math.PI / 3.0,
+        visionRange: 192,
+        detectionRate: 1.65,
+        suspicionDecay: 0.55,
+        pauseDuration: 0.42
+      },
+      {
+        id: "s5-hub-horizontal",
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 635, y: 420 }, { x: 845, y: 420 }],
+        patrolBounds: { x: 610, y: 390, w: 260, h: 70 },
+        patrolMode: "pingpong",
+        speed: 120,
+        turnSpeed: 5.5,
+        fov: Math.PI / 3.1,
+        visionRange: 202,
+        detectionRate: 1.72,
+        suspicionDecay: 0.54,
+        pauseDuration: 0.4
+      },
+      {
+        id: "s5-east-loop",
+        patrolPattern: "waypoint-loop",
+        waypoints: [
+          { x: 1015, y: 315 },
+          { x: 1125, y: 315 },
+          { x: 1125, y: 405 },
+          { x: 1015, y: 405 }
+        ],
+        patrolBounds: { x: 980, y: 290, w: 175, h: 140 },
+        patrolMode: "loop",
+        speed: 128,
+        turnSpeed: 5.7,
+        fov: Math.PI / 3.1,
+        visionRange: 218,
+        detectionRate: 1.82,
+        suspicionDecay: 0.5,
+        pauseDuration: 0.35
       }
     ]
   }
@@ -2696,6 +2844,9 @@ class LevelSystem {
   allObjectivesCollected() {
     const intelDone = this.objectives.every((o) => o.collected);
     if (!intelDone) return false;
+    if (this.current && this.current.requireAllKeys && this.keys.length > 0) {
+      if (!this.keys.every((k) => k.collected)) return false;
+    }
     if (this.current && this.current.requireAllSwitches && this.switches.length > 0) {
       return this.switches.every((sw) => sw.activated);
     }
@@ -3160,11 +3311,21 @@ class LevelSystem {
     ctx.save();
     const swDone = this.activatedSwitchCount();
     const swTotal = this.switches.length;
-    const label = unlocked
-      ? "EXIT DOOR OPEN // PROCEED TO EXIT"
-      : this.current && this.current.requireAllSwitches && swTotal > 0
-        ? `EXIT LOCKED // INTEL (${collected}/${total}) & SWITCHES (${swDone}/${swTotal})`
-        : `EXIT LOCKED // COLLECT INTEL (${collected}/${total})`;
+    const keysDone = this.collectedKeyCount();
+    const keysTotal = this.keys.length;
+    let label = `EXIT LOCKED // COLLECT INTEL (${collected}/${total})`;
+    if (unlocked) {
+      label = "EXIT DOOR OPEN // PROCEED TO EXIT";
+    } else if (this.current) {
+      const parts = [`INTEL (${collected}/${total})`];
+      if (this.current.requireAllKeys && keysTotal > 0) {
+        parts.push(`KEYS (${keysDone}/${keysTotal})`);
+      }
+      if (this.current.requireAllSwitches && swTotal > 0) {
+        parts.push(`SWITCHES (${swDone}/${swTotal})`);
+      }
+      label = `EXIT LOCKED // ${parts.join(" · ")}`;
+    }
     ctx.font = "bold 11px Consolas, monospace";
     const textW = ctx.measureText(label).width;
     const pillW = textW + 28;
