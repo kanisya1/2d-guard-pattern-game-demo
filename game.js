@@ -1070,8 +1070,33 @@ class Guard {
     this.visionRange = config.visionRange || 175;
     this.pauseDuration = config.pauseDuration ?? 0.55;
     this.patrolMode = config.patrolMode || "loop";
+    this.turnSpeed = config.turnSpeed || 4.8;
     this.waypoints = config.waypoints.map((wp) => ({ x: wp.x, y: wp.y }));
+    this.patrolBounds = config.patrolBounds
+      ? { ...config.patrolBounds }
+      : this.computeDefaultPatrolBounds();
     this.reset();
+  }
+
+  computeDefaultPatrolBounds() {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const wp of this.waypoints) {
+      if (wp.x < minX) minX = wp.x;
+      if (wp.y < minY) minY = wp.y;
+      if (wp.x > maxX) maxX = wp.x;
+      if (wp.y > maxY) maxY = wp.y;
+    }
+    const pad = 48;
+    const minLimit = GAME_CONFIG.WALL_THICKNESS + this.radius;
+    return {
+      x: Math.max(minLimit, minX - pad),
+      y: Math.max(minLimit, minY - pad),
+      w: Math.min(GAME_CONFIG.WORLD_WIDTH - minLimit, maxX + pad) - Math.max(minLimit, minX - pad),
+      h: Math.min(GAME_CONFIG.WORLD_HEIGHT - minLimit, maxY + pad) - Math.max(minLimit, minY - pad)
+    };
   }
 
   reset() {
@@ -1079,13 +1104,36 @@ class Guard {
     const next = this.waypoints[1] || start;
     this.x = start.x;
     this.y = start.y;
+    this.renderX = start.x;
+    this.renderY = start.y;
+    this.vx = 0;
+    this.vy = 0;
     this.waypointIndex = this.waypoints.length > 1 ? 1 : 0;
     this.direction = 1;
     this.pauseTimer = 0;
     this.angle = Math.atan2(next.y - start.y, next.x - start.x);
+    this.walkPhase = 0;
+    this.idlePhase = 0;
+    this.isMoving = false;
+    this.obstacleDetected = false;
     this.state = GUARD_STATES.PATROL;
     this.suspicion = 0;
     this.visionPolygon = [];
+  }
+
+  peekNextWaypointIndex() {
+    if (this.waypoints.length <= 1) return 0;
+    if (this.patrolMode === "pingpong") {
+      let nextDir = this.direction;
+      if (
+        this.waypointIndex + nextDir >= this.waypoints.length ||
+        this.waypointIndex + nextDir < 0
+      ) {
+        nextDir *= -1;
+      }
+      return this.waypointIndex + nextDir;
+    }
+    return (this.waypointIndex + 1) % this.waypoints.length;
   }
 
   advanceWaypoint() {
@@ -1100,8 +1148,52 @@ class Guard {
     }
   }
 
+  /**
+   * Casts short feeler rays ahead and to the sides to detect nearby walls/obstacles
+   * and compute a smooth steering avoidance vector.
+   */
+  computeObstacleAvoidance(desiredAngle, colliders) {
+    const feelerDist = this.radius + 28;
+    const offsets = [0, -0.52, 0.52, -0.95, 0.95];
+    let avoidX = 0;
+    let avoidY = 0;
+    let hitCount = 0;
+
+    for (const offset of offsets) {
+      const rayAngle = desiredAngle + offset;
+      const hit = CollisionSystem.castVisionRay(this.x, this.y, rayAngle, feelerDist, colliders);
+      if (hit.distance < feelerDist - 1) {
+        const urgency = (feelerDist - hit.distance) / feelerDist;
+        // Push perpendicular/away from blocked feeler
+        const pushAngle = offset === 0 ? rayAngle + Math.PI * 0.65 : rayAngle + Math.PI;
+        avoidX += Math.cos(pushAngle) * urgency;
+        avoidY += Math.sin(pushAngle) * urgency;
+        hitCount += 1;
+      }
+    }
+
+    this.obstacleDetected = hitCount > 0;
+    return { x: avoidX, y: avoidY };
+  }
+
+  clampToPatrolArea() {
+    const minX = Math.max(GAME_CONFIG.WALL_THICKNESS + this.radius, this.patrolBounds.x + this.radius);
+    const maxX = Math.min(
+      GAME_CONFIG.WORLD_WIDTH - GAME_CONFIG.WALL_THICKNESS - this.radius,
+      this.patrolBounds.x + this.patrolBounds.w - this.radius
+    );
+    const minY = Math.max(GAME_CONFIG.WALL_THICKNESS + this.radius, this.patrolBounds.y + this.radius);
+    const maxY = Math.min(
+      GAME_CONFIG.WORLD_HEIGHT - GAME_CONFIG.WALL_THICKNESS - this.radius,
+      this.patrolBounds.y + this.patrolBounds.h - this.radius
+    );
+    this.x = CollisionSystem.clamp(this.x, minX, Math.max(minX, maxX));
+    this.y = CollisionSystem.clamp(this.y, minY, Math.max(minY, maxY));
+  }
+
   update(dt, player, walls, visionScale = 1) {
     const target = this.waypoints[this.waypointIndex];
+    this.idlePhase += dt * 2.4;
 
     // Check vision cone and physical contact against player (reduced range when hidden or scrambled)
     const activeMaxRange = this.visionRange * visionScale;
@@ -1127,41 +1219,109 @@ class Guard {
       this.suspicion = Math.min(1, this.suspicion + dt * 1.45 * proximityFactor * sneakMitigation);
       this.state = this.suspicion >= 1 ? GUARD_STATES.ALERT : GUARD_STATES.SUSPICIOUS;
 
-      // Turn slightly toward spotted operative
+      // Smoothly turn toward spotted operative
       const lookAngle = Math.atan2(player.y - this.y, player.x - this.x);
       const diff = CollisionSystem.normalizeAngle(lookAngle - this.angle);
-      this.angle = CollisionSystem.normalizeAngle(this.angle + diff * Math.min(1, dt * 6));
+      this.angle = CollisionSystem.normalizeAngle(
+        this.angle + diff * Math.min(1, dt * (this.turnSpeed + 2))
+      );
     } else {
       this.suspicion = Math.max(0, this.suspicion - dt * 0.65);
       this.state = this.suspicion > 0.12 ? GUARD_STATES.SUSPICIOUS : GUARD_STATES.PATROL;
     }
 
-    // Patrol movement when not fully alerted
+    // Intelligent waypoint patrol with natural turning, obstacle avoidance, and patrol bounds
+    let targetVx = 0;
+    let targetVy = 0;
+
     if (this.state !== GUARD_STATES.ALERT && this.waypoints.length > 1) {
       if (this.pauseTimer > 0) {
         this.pauseTimer -= dt;
+        this.obstacleDetected = false;
+        // Naturally scan & rotate toward the upcoming waypoint before moving
+        if (!coneCheck.visible) {
+          const nextPt = this.waypoints[this.waypointIndex];
+          const baseNextAngle = Math.atan2(nextPt.y - this.y, nextPt.x - this.x);
+          const scanSweep = Math.sin(this.pauseTimer * 4.5) * 0.24;
+          const desiredLook = CollisionSystem.normalizeAngle(baseNextAngle + scanSweep);
+          const diff = CollisionSystem.normalizeAngle(desiredLook - this.angle);
+          this.angle = CollisionSystem.normalizeAngle(
+            this.angle + diff * Math.min(1, dt * this.turnSpeed)
+          );
+        }
       } else {
         const dx = target.x - this.x;
         const dy = target.y - this.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist <= 4) {
+        if (dist <= 6) {
           this.x = target.x;
           this.y = target.y;
           this.pauseTimer = this.pauseDuration;
           this.advanceWaypoint();
         } else {
-          const moveAngle = Math.atan2(dy, dx);
-          if (!coneCheck.visible) {
-            const diff = CollisionSystem.normalizeAngle(moveAngle - this.angle);
-            this.angle = CollisionSystem.normalizeAngle(this.angle + diff * Math.min(1, dt * 8));
+          const desiredAngle = Math.atan2(dy, dx);
+          const avoid = this.computeObstacleAvoidance(desiredAngle, walls);
+
+          let steerX = dx / dist + avoid.x * 1.15;
+          let steerY = dy / dist + avoid.y * 1.15;
+          const steerLen = Math.hypot(steerX, steerY);
+          if (steerLen > 0.001) {
+            steerX /= steerLen;
+            steerY /= steerLen;
+          } else {
+            steerX = dx / dist;
+            steerY = dy / dist;
           }
-          const step = Math.min(dist, this.speed * dt);
-          this.x += (dx / dist) * step;
-          this.y += (dy / dist) * step;
+
+          const steerAngle = Math.atan2(steerY, steerX);
+          if (!coneCheck.visible) {
+            const diff = CollisionSystem.normalizeAngle(steerAngle - this.angle);
+            this.angle = CollisionSystem.normalizeAngle(
+              this.angle + diff * Math.min(1, dt * this.turnSpeed)
+            );
+          }
+
+          // Ease speed down when turning sharply or approaching a waypoint
+          const alignFactor = 0.55 + 0.45 * Math.max(0, Math.cos(CollisionSystem.normalizeAngle(steerAngle - this.angle)));
+          const arrivalFactor = dist < 26 ? Math.max(0.45, dist / 26) : 1;
+          const paceMultiplier = this.state === GUARD_STATES.SUSPICIOUS ? 0.72 : 1;
+          const desiredSpeed = this.speed * alignFactor * arrivalFactor * paceMultiplier;
+
+          targetVx = steerX * desiredSpeed;
+          targetVy = steerY * desiredSpeed;
         }
       }
     }
+
+    // Smooth velocity blending, collision resolution, and patrol boundary clamping
+    const velBlend = Math.min(1, dt * 10);
+    this.vx += (targetVx - this.vx) * velBlend;
+    this.vy += (targetVy - this.vy) * velBlend;
+    if (Math.hypot(this.vx, this.vy) < 2 && targetVx === 0 && targetVy === 0) {
+      this.vx = 0;
+      this.vy = 0;
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (const blocker of walls) {
+        CollisionSystem.resolveCircleRect(this, blocker);
+      }
+    }
+    this.clampToPatrolArea();
+
+    const actualSpeed = Math.hypot(this.vx, this.vy);
+    this.isMoving = actualSpeed > 6;
+    if (this.isMoving) {
+      this.walkPhase += dt * (actualSpeed * 0.095);
+    }
+
+    const renderLerp = Math.min(1, dt * 26);
+    this.renderX += (this.x - this.renderX) * renderLerp;
+    this.renderY += (this.y - this.renderY) * renderLerp;
 
     // Compute wall-occluded vision cone rays for crisp rendering
     this.computeVisionPolygon(walls, activeMaxRange);
@@ -1170,11 +1330,11 @@ class Guard {
   computeVisionPolygon(walls, maxRange = this.visionRange) {
     const rayCount = 24;
     const startAngle = this.angle - this.fov * 0.5;
-    const points = [{ x: this.x, y: this.y }];
+    const points = [{ x: this.renderX, y: this.renderY }];
 
     for (let i = 0; i <= rayCount; i++) {
       const a = startAngle + (this.fov * i) / rayCount;
-      const hit = CollisionSystem.castVisionRay(this.x, this.y, a, maxRange, walls);
+      const hit = CollisionSystem.castVisionRay(this.renderX, this.renderY, a, maxRange, walls);
       points.push({ x: hit.x, y: hit.y });
     }
     this.visionPolygon = points;
@@ -1183,6 +1343,16 @@ class Guard {
   renderPatrolPath(ctx) {
     if (this.waypoints.length < 2) return;
     ctx.save();
+    // Subtle patrol area boundary box
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.1)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      this.patrolBounds.x,
+      this.patrolBounds.y,
+      this.patrolBounds.w,
+      this.patrolBounds.h
+    );
+
     ctx.beginPath();
     ctx.moveTo(this.waypoints[0].x, this.waypoints[0].y);
     for (let i = 1; i < this.waypoints.length; i++) {
@@ -1191,7 +1361,7 @@ class Guard {
     if (this.patrolMode === "loop") {
       ctx.closePath();
     }
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 6]);
     ctx.stroke();
@@ -1199,8 +1369,8 @@ class Guard {
 
     for (const wp of this.waypoints) {
       ctx.beginPath();
-      ctx.arc(wp.x, wp.y, 3, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.arc(wp.x, wp.y, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
       ctx.fill();
     }
     ctx.restore();
@@ -1217,11 +1387,11 @@ class Guard {
     ctx.closePath();
 
     const gradient = ctx.createRadialGradient(
-      this.x,
-      this.y,
+      this.renderX,
+      this.renderY,
       8,
-      this.x,
-      this.y,
+      this.renderX,
+      this.renderY,
       this.visionRange
     );
 
@@ -1247,10 +1417,37 @@ class Guard {
   }
 
   renderBody(ctx, assets) {
-    ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.angle);
+    const stride = this.isMoving ? Math.sin(this.walkPhase) : 0;
+    const breathe = this.isMoving ? 0 : Math.sin(this.idlePhase) * 0.025;
 
+    ctx.save();
+    ctx.translate(this.renderX, this.renderY);
+
+    // Contact shadow
+    ctx.beginPath();
+    ctx.ellipse(2, 4, this.radius * 0.96, this.radius * 0.82, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.fill();
+
+    ctx.rotate(this.angle);
+    ctx.scale(1 + breathe, 1 + breathe);
+
+    // Animated patrol boots
+    ctx.fillStyle = "#1a0b10";
+    ctx.strokeStyle = this.state === GUARD_STATES.SUSPICIOUS ? "#f59e0b" : "#f43f5e";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(stride * 5.2, -8, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(-stride * 5.2, 8, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Guard body with subtle stride shoulder twist
+    ctx.save();
+    ctx.rotate(stride * 0.06);
     const sprite = assets.get("guard");
     if (sprite) {
       const size = this.radius * 2.25;
@@ -1266,13 +1463,35 @@ class Guard {
     }
     ctx.restore();
 
+    // Visible facing direction flashlight emitter & directional chevron
+    const dirColor =
+      this.state === GUARD_STATES.ALERT
+        ? "#ef4444"
+        : this.state === GUARD_STATES.SUSPICIOUS
+          ? "#fbbf24"
+          : "#fb7185";
+
+    ctx.beginPath();
+    ctx.moveTo(this.radius + 6, 0);
+    ctx.lineTo(this.radius - 1, -4.5);
+    ctx.lineTo(this.radius - 1, 4.5);
+    ctx.closePath();
+    ctx.fillStyle = dirColor;
+    ctx.fill();
+
+    // Visor glow strip
+    ctx.fillStyle = this.state === GUARD_STATES.SUSPICIOUS ? "#fde047" : "#f59e0b";
+    ctx.fillRect(6, -5, 4, 10);
+
+    ctx.restore();
+
     // Suspicion indicator above guard
     if (this.suspicion > 0.08) {
       ctx.save();
       ctx.font = "bold 12px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillStyle = this.state === GUARD_STATES.ALERT ? "#ef4444" : "#f59e0b";
-      ctx.fillText(this.state === GUARD_STATES.ALERT ? "!" : "?", this.x, this.y - 24);
+      ctx.fillText(this.state === GUARD_STATES.ALERT ? "!" : "?", this.renderX, this.renderY - 24);
       ctx.restore();
     }
   }
@@ -1331,30 +1550,36 @@ const LEVEL_DEFINITIONS = [
     ],
     guards: [
       {
-        waypoints: [{ x: 255, y: 220 }, { x: 255, y: 455 }],
+        waypoints: [{ x: 255, y: 215 }, { x: 255, y: 458 }],
+        patrolBounds: { x: 190, y: 165, w: 170, h: 345 },
         patrolMode: "pingpong",
         speed: 82,
+        turnSpeed: 4.5,
         fov: Math.PI / 3.2,
         visionRange: 168,
         pauseDuration: 0.85
       },
       {
         waypoints: [
-          { x: 450, y: 140 },
-          { x: 450, y: 350 },
-          { x: 640, y: 350 },
-          { x: 640, y: 140 }
+          { x: 450, y: 145 },
+          { x: 450, y: 348 },
+          { x: 642, y: 348 },
+          { x: 642, y: 145 }
         ],
+        patrolBounds: { x: 410, y: 105, w: 310, h: 278 },
         patrolMode: "pingpong",
         speed: 88,
+        turnSpeed: 4.8,
         fov: Math.PI / 3.3,
         visionRange: 172,
         pauseDuration: 0.7
       },
       {
-        waypoints: [{ x: 830, y: 170 }, { x: 830, y: 455 }],
+        waypoints: [{ x: 830, y: 170 }, { x: 830, y: 458 }],
+        patrolBounds: { x: 770, y: 120, w: 165, h: 390 },
         patrolMode: "pingpong",
         speed: 94,
+        turnSpeed: 4.6,
         fov: Math.PI / 3.1,
         visionRange: 176,
         pauseDuration: 0.75
