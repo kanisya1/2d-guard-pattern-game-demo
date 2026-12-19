@@ -1285,16 +1285,16 @@ const LEVEL_DEFINITIONS = [
   {
     id: 1,
     code: "SECTOR 01",
-    name: "PERIMETER",
-    parTime: 35,
-    playerSpawn: { x: 74, y: 465 },
+    name: "ENTRY CORRIDOR",
+    parTime: 40,
+    playerSpawn: { x: 82, y: 458 },
     exitZone: { x: 856, y: 44, w: 68, h: 68 },
     corridors: [
-      { x: 34, y: 44, w: 96, h: 460 },
-      { x: 130, y: 44, w: 794, h: 64 },
-      { x: 196, y: 168, w: 158, h: 336 },
-      { x: 416, y: 112, w: 294, h: 266 },
-      { x: 778, y: 112, w: 146, h: 392 }
+      { x: 34, y: 44, w: 100, h: 460 },
+      { x: 134, y: 44, w: 790, h: 68 },
+      { x: 194, y: 168, w: 166, h: 336 },
+      { x: 414, y: 112, w: 296, h: 266 },
+      { x: 774, y: 112, w: 150, h: 392 }
     ],
     walls: [
       { x: 150, y: 310, w: 34, h: 214 },
@@ -1305,22 +1305,24 @@ const LEVEL_DEFINITIONS = [
       { x: 730, y: 160, w: 34, h: 150 }
     ],
     obstacles: [
-      { x: 56, y: 210, w: 52, h: 52, kind: "console" },
-      { x: 300, y: 315, w: 40, h: 48, kind: "crate" },
-      { x: 580, y: 460, w: 60, h: 36, kind: "console" },
-      { x: 645, y: 65, w: 44, h: 44, kind: "pillar" }
+      { x: 56, y: 220, w: 52, h: 48, kind: "console" },
+      { x: 296, y: 325, w: 42, h: 46, kind: "crate" },
+      { x: 568, y: 215, w: 38, h: 42, kind: "crate" },
+      { x: 580, y: 458, w: 60, h: 36, kind: "console" },
+      { x: 642, y: 60, w: 44, h: 44, kind: "pillar" }
     ],
     hideZones: [
-      { x: 42, y: 150, w: 68, h: 52 },
-      { x: 300, y: 252, w: 56, h: 54 },
-      { x: 650, y: 446, w: 64, h: 56 }
+      { x: 44, y: 150, w: 68, h: 54 },
+      { x: 296, y: 255, w: 56, h: 54 },
+      { x: 420, y: 385, w: 64, h: 48 },
+      { x: 650, y: 446, w: 66, h: 56 }
     ],
     lights: [
-      { x: 84, y: 460, radius: 135, color: "34, 211, 238", intensity: 0.2 },
-      { x: 255, y: 74, radius: 145, color: "16, 185, 129", intensity: 0.18 },
-      { x: 450, y: 260, radius: 165, color: "56, 189, 248", intensity: 0.16 },
-      { x: 645, y: 230, radius: 145, color: "16, 185, 129", intensity: 0.18 },
-      { x: 888, y: 80, radius: 150, color: "16, 185, 129", intensity: 0.22 }
+      { x: 82, y: 458, radius: 145, color: "34, 211, 238", intensity: 0.22 },
+      { x: 255, y: 74, radius: 150, color: "16, 185, 129", intensity: 0.18 },
+      { x: 450, y: 260, radius: 170, color: "56, 189, 248", intensity: 0.16 },
+      { x: 645, y: 230, radius: 150, color: "16, 185, 129", intensity: 0.18 },
+      { x: 890, y: 78, radius: 165, color: "16, 185, 129", intensity: 0.24 }
     ],
     objectives: [
       { id: "intel-1", x: 255, y: 70 },
@@ -1331,10 +1333,10 @@ const LEVEL_DEFINITIONS = [
       {
         waypoints: [{ x: 255, y: 220 }, { x: 255, y: 455 }],
         patrolMode: "pingpong",
-        speed: 90,
-        fov: Math.PI / 3,
-        visionRange: 175,
-        pauseDuration: 0.7
+        speed: 82,
+        fov: Math.PI / 3.2,
+        visionRange: 168,
+        pauseDuration: 0.85
       },
       {
         waypoints: [
@@ -1344,18 +1346,18 @@ const LEVEL_DEFINITIONS = [
           { x: 640, y: 140 }
         ],
         patrolMode: "pingpong",
-        speed: 95,
-        fov: Math.PI / 3.2,
-        visionRange: 180,
-        pauseDuration: 0.5
+        speed: 88,
+        fov: Math.PI / 3.3,
+        visionRange: 172,
+        pauseDuration: 0.7
       },
       {
         waypoints: [{ x: 830, y: 170 }, { x: 830, y: 455 }],
         patrolMode: "pingpong",
-        speed: 105,
-        fov: Math.PI / 3,
-        visionRange: 185,
-        pauseDuration: 0.6
+        speed: 94,
+        fov: Math.PI / 3.1,
+        visionRange: 176,
+        pauseDuration: 0.75
       }
     ]
   },
@@ -1647,21 +1649,54 @@ class LevelSystem {
     ctx.restore();
   }
 
+  renderSpawnZone(ctx) {
+    const sp = this.current.playerSpawn;
+    const size = 46;
+    const x = sp.x - size / 2;
+    const y = sp.y - size / 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(34, 211, 238, 0.08)";
+    ctx.fillRect(x, y, size, size);
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.38)";
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+    ctx.setLineDash([]);
+
+    ctx.font = "bold 9px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(103, 232, 249, 0.75)";
+    ctx.fillText("START", sp.x, y + size + 11);
+    ctx.restore();
+  }
+
   renderExitZone(ctx) {
     const exit = this.current.exitZone;
     const unlocked = this.allObjectivesCollected();
     const glow = 0.55 + 0.25 * Math.sin(this.pulse * 1.5);
+    const cx = exit.x + exit.w / 2;
+    const cy = exit.y + exit.h / 2;
 
     ctx.save();
     ctx.fillStyle = unlocked
-      ? `rgba(16, 185, 129, ${0.16 + 0.08 * Math.sin(this.pulse)})`
-      : "rgba(100, 116, 139, 0.08)";
+      ? `rgba(16, 185, 129, ${0.18 + 0.08 * Math.sin(this.pulse)})`
+      : "rgba(100, 116, 139, 0.09)";
     ctx.strokeStyle = unlocked
       ? `rgba(52, 211, 153, ${glow})`
-      : "rgba(148, 163, 184, 0.3)";
+      : "rgba(148, 163, 184, 0.36)";
     ctx.lineWidth = 2;
     ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
     ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+
+    // Animated exit portal ring inside extraction pad
+    const ringRadius = 18 + Math.sin(this.pulse * 1.6) * 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = unlocked ? "rgba(52, 211, 153, 0.72)" : "rgba(148, 163, 184, 0.24)";
+    ctx.lineWidth = 1.75;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
 
     // Corner bracket accents for extraction pad
     const b = 10;
@@ -1685,8 +1720,8 @@ class LevelSystem {
     ctx.font = "bold 11px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = unlocked ? "#6ee7b7" : "#64748b";
-    ctx.fillText(unlocked ? "EXTRACT" : "LOCKED", exit.x + exit.w / 2, exit.y + exit.h / 2);
+    ctx.fillStyle = unlocked ? "#6ee7b7" : "#94a3b8";
+    ctx.fillText(unlocked ? "EXIT" : "LOCKED", cx, cy);
     ctx.restore();
   }
 
@@ -1963,6 +1998,7 @@ class RenderSystem {
       GAME_CONFIG.WORLD_HEIGHT
     );
 
+    levels.renderSpawnZone(ctx);
     levels.renderHideZones(ctx, player);
     levels.renderExitZone(ctx);
 
