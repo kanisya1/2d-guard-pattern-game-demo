@@ -2252,6 +2252,16 @@ const LEVEL_DEFINITIONS = [
       { id: "intel-5", x: 960, y: 110 },
       { id: "intel-6", x: 960, y: 600 }
     ],
+    laserZones: [
+      { id: "laser-north", x: 718, y: 120, w: 18, h: 112, orientation: "vertical", active: true, switchId: "sw-north", label: "LASER N1" },
+      { id: "laser-center", x: 920, y: 294, w: 18, h: 132, orientation: "vertical", active: true, switchId: "sw-center", label: "LASER C2" },
+      { id: "laser-south", x: 718, y: 488, w: 18, h: 112, orientation: "vertical", active: true, switchId: "sw-south", label: "LASER S3" }
+    ],
+    switches: [
+      { id: "sw-north", x: 618, y: 128, w: 26, h: 26, targetLaserId: "laser-north", activated: false, label: "LASER SW-N" },
+      { id: "sw-center", x: 760, y: 300, w: 26, h: 26, targetLaserId: "laser-center", activated: false, label: "LASER SW-C" },
+      { id: "sw-south", x: 618, y: 580, w: 26, h: 26, targetLaserId: "laser-south", activated: false, label: "LASER SW-S" }
+    ],
     guards: [
       {
         id: "s3-west-sentinel",
@@ -2371,6 +2381,8 @@ class LevelSystem {
     this.obstacles = [];
     this.lockedGates = [];
     this.movingBarriers = [];
+    this.laserZones = [];
+    this.switches = [];
     this.hideZones = [];
     this.colliders = [];
     this.lights = [];
@@ -2404,6 +2416,16 @@ class LevelSystem {
     barrier.disabled = true;
     this.rebuildColliders();
     return barrier;
+  }
+
+  toggleSwitch(sw) {
+    if (!sw) return null;
+    sw.activated = !sw.activated;
+    const laser = this.laserZones.find((lz) => lz.id === sw.targetLaserId);
+    if (laser) {
+      laser.active = !sw.activated;
+    }
+    return laser || null;
   }
 
   loadLevel(index) {
@@ -2441,6 +2463,14 @@ class LevelSystem {
       baseY: b.y,
       phase: b.phase || 0,
       disabled: false
+    }));
+    this.laserZones = (def.laserZones || []).map((lz) => ({
+      ...lz,
+      active: lz.active !== false
+    }));
+    this.switches = (def.switches || []).map((sw) => ({
+      ...sw,
+      activated: Boolean(sw.activated)
     }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
     this.rebuildColliders();
@@ -2490,6 +2520,22 @@ class LevelSystem {
           x: zone.x + zone.w / 2,
           y: zone.y - 14,
           label: "ENTER LOCKER"
+        };
+      }
+    }
+
+    // 1.5 Nearby laser control switch
+    for (const sw of this.switches) {
+      const cx = CollisionSystem.clamp(player.x, sw.x, sw.x + sw.w);
+      const cy = CollisionSystem.clamp(player.y, sw.y, sw.y + sw.h);
+      const dist = Math.hypot(player.x - cx, player.y - cy);
+      if (dist <= player.radius + 22) {
+        return {
+          type: "switch",
+          target: sw,
+          x: sw.x + sw.w / 2,
+          y: sw.y - 14,
+          label: sw.activated ? `ENABLE ${sw.label}` : `DISABLE ${sw.label}`
         };
       }
     }
@@ -3038,6 +3084,73 @@ class LevelSystem {
     ctx.restore();
   }
 
+  renderLaserZones(ctx) {
+    if (this.laserZones.length === 0) return;
+    ctx.save();
+    for (const lz of this.laserZones) {
+      const pulse = 0.55 + Math.sin(this.pulse * 2.2) * 0.25;
+      // Floor security strip
+      ctx.fillStyle = lz.active
+        ? `rgba(244, 63, 94, ${0.14 * pulse})`
+        : "rgba(16, 185, 129, 0.08)";
+      ctx.fillRect(lz.x, lz.y, lz.w, lz.h);
+
+      // Emitter nodes on both ends
+      ctx.fillStyle = lz.active ? "#f43f5e" : "#10b981";
+      if (lz.orientation === "horizontal") {
+        ctx.fillRect(lz.x - 3, lz.y + lz.h * 0.5 - 4, 6, 8);
+        ctx.fillRect(lz.x + lz.w - 3, lz.y + lz.h * 0.5 - 4, 6, 8);
+      } else {
+        ctx.fillRect(lz.x + lz.w * 0.5 - 4, lz.y - 3, 8, 6);
+        ctx.fillRect(lz.x + lz.w * 0.5 - 4, lz.y + lz.h - 3, 8, 6);
+      }
+
+      if (!lz.active) continue;
+
+      // Multi-beam futuristic laser grid
+      const beamCount = 3;
+      for (let i = 0; i < beamCount; i++) {
+        const t = (i + 1) / (beamCount + 1);
+        ctx.beginPath();
+        if (lz.orientation === "horizontal") {
+          const by = lz.y + lz.h * t;
+          ctx.moveTo(lz.x, by);
+          ctx.lineTo(lz.x + lz.w, by);
+        } else {
+          const bx = lz.x + lz.w * t;
+          ctx.moveTo(bx, lz.y);
+          ctx.lineTo(bx, lz.y + lz.h);
+        }
+        ctx.strokeStyle = `rgba(251, 113, 133, ${0.68 + pulse * 0.28})`;
+        ctx.lineWidth = i === 1 ? 2.2 : 1.4;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  renderSwitches(ctx) {
+    if (this.switches.length === 0) return;
+    ctx.save();
+    for (const sw of this.switches) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.fillRect(sw.x + 2, sw.y + 3, sw.w, sw.h);
+
+      ctx.fillStyle = sw.activated ? "#0f2c27" : "#17253a";
+      ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
+      ctx.strokeStyle = sw.activated ? "#10b981" : "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(sw.x + 0.5, sw.y + 0.5, sw.w - 1, sw.h - 1);
+
+      // Center indicator LED
+      ctx.beginPath();
+      ctx.arc(sw.x + sw.w * 0.5, sw.y + sw.h * 0.5, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = sw.activated ? "#34d399" : "#f43f5e";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   renderObjectives(ctx, assets) {
     const sprite = assets.get("objective");
     for (const obj of this.objectives) {
@@ -3430,6 +3543,8 @@ class RenderSystem {
     levels.renderHideZones(ctx, player);
     levels.renderLockedGates(ctx);
     levels.renderMovingBarriers(ctx);
+    levels.renderLaserZones(ctx);
+    levels.renderSwitches(ctx);
     levels.renderDynamicObstacles(ctx);
     levels.renderExitZone(ctx);
 
@@ -4219,6 +4334,7 @@ class GameEngine {
     this.timer.reset();
     this.timer.setLimit(levelDef.timeLimit || null);
     this.timeoutGameOver = false;
+    this.laserTripGameOver = false;
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
     this.lastMaxGuardState = GUARD_STATES.PATROL;
@@ -4292,6 +4408,21 @@ class GameEngine {
         height: this.levels.worldHeight
       };
       this.player.exitLocker(this.levels.colliders, bounds);
+      this.audio.playMenuClick();
+    } else if (action.type === "switch") {
+      const toggledLaser = this.levels.toggleSwitch(action.target);
+      this.renderer.triggerPulse(
+        action.target.x + action.target.w / 2,
+        action.target.y + action.target.h / 2,
+        action.target.activated ? "16, 185, 129" : "244, 63, 94"
+      );
+      if (toggledLaser) {
+        this.renderer.triggerPulse(
+          toggledLaser.x + toggledLaser.w / 2,
+          toggledLaser.y + toggledLaser.h / 2,
+          toggledLaser.active ? "244, 63, 94" : "16, 185, 129"
+        );
+      }
       this.audio.playMenuClick();
     } else if (action.type === "terminal") {
       action.target.hacked = true;
@@ -4439,6 +4570,28 @@ class GameEngine {
       this.levels.obstacles
     );
     this.renderer.updateCamera(this.player, this.levels, dt);
+
+    // Check active laser security zones
+    for (const lz of this.levels.laserZones) {
+      if (!lz.active) continue;
+      if (
+        this.player.x + this.player.radius * 0.7 > lz.x &&
+        this.player.x - this.player.radius * 0.7 < lz.x + lz.w &&
+        this.player.y + this.player.radius * 0.7 > lz.y &&
+        this.player.y - this.player.radius * 0.7 < lz.y + lz.h
+      ) {
+        this.laserTripGameOver = true;
+        this.state = GAME_STATES.CAUGHT;
+        this.timer.pause();
+        this.input.clearMovementInputs();
+        this.activeInteractTarget = null;
+        this.renderer.triggerPulse(this.player.renderX, this.player.renderY, "239, 68, 68");
+        this.audio.playAlert();
+        this.showOverlay(GAME_STATES.CAUGHT);
+        this.syncHUD(GUARD_STATES.ALERT);
+        return;
+      }
+    }
 
     // Check intel objective pickups
     for (const obj of this.levels.objectives) {
@@ -4640,6 +4793,11 @@ class GameEngine {
         d.overlayTitle.textContent = "GAME OVER — TIME UP";
         d.overlayMessage.textContent =
           "Extraction window closed before all intel was secured. Use shortcuts and disable barriers to save time.";
+      } else if (this.laserTripGameOver) {
+        d.overlayEyebrow.textContent = `LASER TRIPWIRE // ${sectorLabel}`;
+        d.overlayTitle.textContent = "GAME OVER — LASER BREACH";
+        d.overlayMessage.textContent =
+          "You crossed an active laser security grid. Locate and toggle the linked laser switch before passing.";
       } else {
         d.overlayEyebrow.textContent = `DETECTION ALERT // ${sectorLabel}`;
         d.overlayTitle.textContent = "GAME OVER — DETECTED";
