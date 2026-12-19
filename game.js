@@ -1188,13 +1188,37 @@ class Guard {
     this.detectionRate = config.detectionRate ?? 1.45;
     this.suspicionDecay = config.suspicionDecay ?? 0.65;
     this.pauseDuration = config.pauseDuration ?? 0.55;
-    this.patrolMode = config.patrolMode || "loop";
+    this.patrolPattern = config.patrolPattern || (config.patrolMode === "pingpong" ? "waypoint-pingpong" : "waypoint-loop");
+    this.patrolMode =
+      config.patrolMode ||
+      (this.patrolPattern === "waypoint-loop" ? "loop" : "pingpong");
     this.turnSpeed = config.turnSpeed || 4.8;
-    this.waypoints = config.waypoints.map((wp) => ({ x: wp.x, y: wp.y }));
+    const minMapX = GAME_CONFIG.WALL_THICKNESS + this.radius;
+    const maxMapX = this.worldBounds.width - GAME_CONFIG.WALL_THICKNESS - this.radius;
+    const minMapY = GAME_CONFIG.WALL_THICKNESS + this.radius;
+    const maxMapY = this.worldBounds.height - GAME_CONFIG.WALL_THICKNESS - this.radius;
+    this.waypoints = config.waypoints.map((wp) => ({
+      x: CollisionSystem.clamp(wp.x, minMapX, maxMapX),
+      y: CollisionSystem.clamp(wp.y, minMapY, maxMapY)
+    }));
     this.patrolBounds = config.patrolBounds
-      ? { ...config.patrolBounds }
+      ? this.clampBoundsToMap(config.patrolBounds)
       : this.computeDefaultPatrolBounds();
     this.reset();
+  }
+
+  clampBoundsToMap(bounds) {
+    const wt = GAME_CONFIG.WALL_THICKNESS;
+    const x = CollisionSystem.clamp(bounds.x, wt, this.worldBounds.width - wt - 32);
+    const y = CollisionSystem.clamp(bounds.y, wt, this.worldBounds.height - wt - 32);
+    const maxW = this.worldBounds.width - wt - x;
+    const maxH = this.worldBounds.height - wt - y;
+    return {
+      x,
+      y,
+      w: CollisionSystem.clamp(bounds.w, 32, maxW),
+      h: CollisionSystem.clamp(bounds.h, 32, maxH)
+    };
   }
 
   computeDefaultPatrolBounds() {
@@ -1230,6 +1254,7 @@ class Guard {
     this.waypointIndex = this.waypoints.length > 1 ? 1 : 0;
     this.direction = 1;
     this.pauseTimer = 0;
+    this.moveRamp = 1;
     this.angle = Math.atan2(next.y - start.y, next.x - start.x);
     this.walkPhase = 0;
     this.idlePhase = 0;
@@ -1405,6 +1430,7 @@ class Guard {
     if (this.state !== GUARD_STATES.ALERT && this.waypoints.length > 1) {
       if (this.pauseTimer > 0) {
         this.pauseTimer -= dt;
+        this.moveRamp = 0;
         this.obstacleDetected = false;
         // Naturally scan & rotate toward the upcoming waypoint before moving
         if (!coneCheck.visible) {
@@ -1460,11 +1486,13 @@ class Guard {
             );
           }
 
-          // Ease speed down when turning sharply or approaching a waypoint
+          // Ease speed down when turning sharply or approaching a waypoint, and ramp up smoothly after pauses
+          this.moveRamp = Math.min(1, this.moveRamp + dt * 4.2);
+          const accelFactor = 0.35 + 0.65 * this.moveRamp;
           const alignFactor = 0.55 + 0.45 * Math.max(0, Math.cos(CollisionSystem.normalizeAngle(steerAngle - this.angle)));
-          const arrivalFactor = dist < 26 ? Math.max(0.45, dist / 26) : 1;
+          const arrivalFactor = dist < 30 ? Math.max(0.38, dist / 30) : 1;
           const paceMultiplier = this.state === GUARD_STATES.SUSPICIOUS ? 0.72 : 1;
-          const desiredSpeed = this.speed * alignFactor * arrivalFactor * paceMultiplier;
+          const desiredSpeed = this.speed * accelFactor * alignFactor * arrivalFactor * paceMultiplier;
 
           targetVx = steerX * desiredSpeed;
           targetVy = steerY * desiredSpeed;
@@ -1577,6 +1605,23 @@ class Guard {
       ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
       ctx.fill();
     }
+
+    // Subtle directional chevron indicating current patrol heading
+    if (this.waypoints[this.waypointIndex]) {
+      const target = this.waypoints[this.waypointIndex];
+      const segAngle = Math.atan2(target.y - this.renderY, target.x - this.renderX);
+      const midX = this.renderX + Math.cos(segAngle) * 24;
+      const midY = this.renderY + Math.sin(segAngle) * 24;
+      ctx.translate(midX, midY);
+      ctx.rotate(segAngle);
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(-3, -3);
+      ctx.lineTo(-3, 3);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(244, 63, 94, 0.45)";
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1618,7 +1663,7 @@ class Guard {
     ctx.lineWidth = 1.15;
     ctx.stroke();
 
-    // Visible outer detection range arc
+    // Visible outer detection range arc & mid-range high-alert zone arc
     ctx.beginPath();
     ctx.arc(
       this.renderX,
@@ -1632,9 +1677,39 @@ class Guard {
         ? "rgba(248, 113, 113, 0.5)"
         : this.state === GUARD_STATES.SUSPICIOUS
           ? "rgba(251, 191, 36, 0.4)"
-          : "rgba(244, 63, 94, 0.22)";
-    ctx.lineWidth = 1;
+          : "rgba(244, 63, 94, 0.28)";
+    ctx.lineWidth = 1.2;
     ctx.setLineDash([4, 5]);
+    ctx.stroke();
+
+    // Inner rapid-detection zone arc (55% range)
+    ctx.beginPath();
+    ctx.arc(
+      this.renderX,
+      this.renderY,
+      this.activeVisionRange * 0.55,
+      this.angle - this.fov * 0.5,
+      this.angle + this.fov * 0.5
+    );
+    ctx.strokeStyle =
+      this.state === GUARD_STATES.ALERT
+        ? "rgba(248, 113, 113, 0.42)"
+        : this.state === GUARD_STATES.SUSPICIOUS
+          ? "rgba(251, 191, 36, 0.35)"
+          : "rgba(244, 63, 94, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Close-proximity instant-alert ring around guard
+    ctx.beginPath();
+    ctx.arc(this.renderX, this.renderY, this.radius + 12, 0, Math.PI * 2);
+    ctx.strokeStyle =
+      this.state === GUARD_STATES.ALERT
+        ? "rgba(239, 68, 68, 0.5)"
+        : "rgba(244, 63, 94, 0.2)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -1712,7 +1787,7 @@ class Guard {
     }
     ctx.restore();
 
-    // Visible facing direction flashlight emitter & directional chevron
+    // Visible facing direction flashlight emitter, forward sightline tick & directional chevron
     const dirColor =
       this.state === GUARD_STATES.ALERT
         ? "#ef4444"
@@ -1721,9 +1796,16 @@ class Guard {
           : "#fb7185";
 
     ctx.beginPath();
-    ctx.moveTo(this.radius + 6, 0);
-    ctx.lineTo(this.radius - 1, -4.5);
-    ctx.lineTo(this.radius - 1, 4.5);
+    ctx.moveTo(this.radius + 4, 0);
+    ctx.lineTo(this.radius + 15, 0);
+    ctx.strokeStyle = dirColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(this.radius + 8, 0);
+    ctx.lineTo(this.radius - 1, -5);
+    ctx.lineTo(this.radius - 1, 5);
     ctx.closePath();
     ctx.fillStyle = dirColor;
     ctx.fill();
@@ -1930,6 +2012,7 @@ const LEVEL_DEFINITIONS = [
     guards: [
       {
         id: "s2-west-entry",
+        patrolPattern: "vertical",
         waypoints: [{ x: 142, y: 195 }, { x: 142, y: 575 }],
         patrolBounds: { x: 40, y: 150, w: 135, h: 485 },
         patrolMode: "pingpong",
@@ -1943,6 +2026,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-nw-vault",
+        patrolPattern: "waypoint-pingpong",
         waypoints: [
           { x: 255, y: 68 },
           { x: 470, y: 68 },
@@ -1961,6 +2045,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-mid-west",
+        patrolPattern: "waypoint-loop",
         waypoints: [
           { x: 265, y: 252 },
           { x: 455, y: 252 },
@@ -1979,6 +2064,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-central-vault",
+        patrolPattern: "waypoint-loop",
         waypoints: [
           { x: 605, y: 266 },
           { x: 775, y: 266 },
@@ -1997,6 +2083,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-north-express",
+        patrolPattern: "horizontal",
         waypoints: [{ x: 600, y: 68 }, { x: 1175, y: 68 }],
         patrolBounds: { x: 556, y: 20, w: 695, h: 160 },
         patrolMode: "pingpong",
@@ -2010,6 +2097,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-south-corridor",
+        patrolPattern: "waypoint-pingpong",
         waypoints: [
           { x: 265, y: 652 },
           { x: 850, y: 652 },
@@ -2029,6 +2117,7 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s2-east-vault",
+        patrolPattern: "waypoint-pingpong",
         waypoints: [
           { x: 965, y: 315 },
           { x: 1185, y: 315 },
