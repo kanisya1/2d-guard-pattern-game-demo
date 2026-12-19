@@ -690,6 +690,24 @@ const CollisionSystem = {
     return dx * dx + dy * dy <= rSum * rSum;
   },
 
+  resolveCircleCircle(a, b, minGap = 0) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const minDist = a.radius + b.radius + minGap;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= minDist * minDist) return false;
+
+    const dist = Math.sqrt(distSq);
+    const nx = dist > 0.0001 ? dx / dist : 1;
+    const ny = dist > 0.0001 ? dy / dist : 0;
+    const push = (minDist - dist) * 0.5;
+    a.x -= nx * push;
+    a.y -= ny * push;
+    b.x += nx * push;
+    b.y += ny * push;
+    return true;
+  },
+
   circleCenterInRect(circle, rect) {
     return (
       circle.x >= rect.x &&
@@ -1167,6 +1185,8 @@ class Guard {
     this.speed = config.speed || 95;
     this.fov = config.fov || Math.PI / 3;
     this.visionRange = config.visionRange || 175;
+    this.detectionRate = config.detectionRate ?? 1.45;
+    this.suspicionDecay = config.suspicionDecay ?? 0.65;
     this.pauseDuration = config.pauseDuration ?? 0.55;
     this.patrolMode = config.patrolMode || "loop";
     this.turnSpeed = config.turnSpeed || 4.8;
@@ -1215,6 +1235,12 @@ class Guard {
     this.idlePhase = 0;
     this.isMoving = false;
     this.obstacleDetected = false;
+    this.stuckTimer = 0;
+    this.recoveryTimer = 0;
+    this.recoveryAngle = 0;
+    this.stuckRetries = 0;
+    this.lastProgressX = start.x;
+    this.lastProgressY = start.y;
     this.activeVisionRange = this.visionRange;
     this.detectionInfo = {
       visible: false,
@@ -1283,6 +1309,37 @@ class Guard {
     return { x: avoidX, y: avoidY };
   }
 
+  /**
+   * Computes smooth separation and lateral passing steering away from nearby guards
+   * so multiple guards never overlap or deadlock head-on.
+   */
+  computeGuardAvoidance(desiredAngle, otherGuards) {
+    if (!otherGuards || otherGuards.length === 0) return { x: 0, y: 0 };
+    let avoidX = 0;
+    let avoidY = 0;
+
+    for (const other of otherGuards) {
+      if (other === this) continue;
+      const dx = this.x - other.x;
+      const dy = this.y - other.y;
+      const dist = Math.hypot(dx, dy);
+      const personalSpace = this.radius + other.radius + 26;
+      if (dist >= personalSpace) continue;
+
+      const nx = dist > 0.001 ? dx / dist : Math.cos(desiredAngle + Math.PI * 0.5);
+      const ny = dist > 0.001 ? dy / dist : Math.sin(desiredAngle + Math.PI * 0.5);
+      const urgency = (personalSpace - dist) / personalSpace;
+
+      // Radial repulsion + slight right-hand lateral passing bias to prevent head-on deadlock
+      const tangentX = -ny;
+      const tangentY = nx;
+      avoidX += (nx * 1.2 + tangentX * 0.65) * urgency;
+      avoidY += (ny * 1.2 + tangentY * 0.65) * urgency;
+    }
+
+    return { x: avoidX, y: avoidY };
+  }
+
   clampToPatrolArea() {
     const minX = Math.max(GAME_CONFIG.WALL_THICKNESS + this.radius, this.patrolBounds.x + this.radius);
     const maxX = Math.min(
@@ -1298,7 +1355,7 @@ class Guard {
     this.y = CollisionSystem.clamp(this.y, minY, Math.max(minY, maxY));
   }
 
-  update(dt, player, walls, visionScale = 1) {
+  update(dt, player, walls, visionScale = 1, otherGuards = []) {
     const target = this.waypoints[this.waypointIndex];
     this.idlePhase += dt * 2.4;
 
@@ -1327,7 +1384,7 @@ class Guard {
     } else if (coneCheck.visible) {
       const proximityFactor = 1.45 - coneCheck.distance / effectiveRange;
       const sneakMitigation = player.isHiding ? 0.45 : player.isSneaking ? 0.65 : 1.05;
-      this.suspicion = Math.min(1, this.suspicion + dt * 1.45 * proximityFactor * sneakMitigation);
+      this.suspicion = Math.min(1, this.suspicion + dt * this.detectionRate * proximityFactor * sneakMitigation);
       this.state = this.suspicion >= 1 ? GUARD_STATES.ALERT : GUARD_STATES.SUSPICIOUS;
 
       // Smoothly turn toward spotted operative
@@ -1337,7 +1394,7 @@ class Guard {
         this.angle + diff * Math.min(1, dt * (this.turnSpeed + 2))
       );
     } else {
-      this.suspicion = Math.max(0, this.suspicion - dt * 0.65);
+      this.suspicion = Math.max(0, this.suspicion - dt * this.suspicionDecay);
       this.state = this.suspicion > 0.12 ? GUARD_STATES.SUSPICIOUS : GUARD_STATES.PATROL;
     }
 
@@ -1369,13 +1426,23 @@ class Guard {
           this.x = target.x;
           this.y = target.y;
           this.pauseTimer = this.pauseDuration;
+          this.stuckTimer = 0;
+          this.stuckRetries = 0;
+          this.recoveryTimer = 0;
+          this.lastProgressX = this.x;
+          this.lastProgressY = this.y;
           this.advanceWaypoint();
         } else {
-          const desiredAngle = Math.atan2(dy, dx);
+          let desiredAngle = Math.atan2(dy, dx);
+          if (this.recoveryTimer > 0) {
+            this.recoveryTimer -= dt;
+            desiredAngle = this.recoveryAngle;
+          }
           const avoid = this.computeObstacleAvoidance(desiredAngle, walls);
+          const guardAvoid = this.computeGuardAvoidance(desiredAngle, otherGuards);
 
-          let steerX = dx / dist + avoid.x * 1.15;
-          let steerY = dy / dist + avoid.y * 1.15;
+          let steerX = Math.cos(desiredAngle) + avoid.x * 1.15 + guardAvoid.x * 1.35;
+          let steerY = Math.sin(desiredAngle) + avoid.y * 1.15 + guardAvoid.y * 1.35;
           const steerLen = Math.hypot(steerX, steerY);
           if (steerLen > 0.001) {
             steerX /= steerLen;
@@ -1428,6 +1495,32 @@ class Guard {
     this.isMoving = actualSpeed > 6;
     if (this.isMoving) {
       this.walkPhase += dt * (actualSpeed * 0.095);
+    }
+
+    // Stuck detection & recovery when actively patrolling
+    if (this.state !== GUARD_STATES.ALERT && this.pauseTimer <= 0 && this.waypoints.length > 1) {
+      const movedSinceCheck = Math.hypot(this.x - this.lastProgressX, this.y - this.lastProgressY);
+      if (movedSinceCheck >= 8) {
+        this.lastProgressX = this.x;
+        this.lastProgressY = this.y;
+        this.stuckTimer = 0;
+      } else {
+        this.stuckTimer += dt;
+        if (this.stuckTimer >= 0.75) {
+          this.stuckTimer = 0;
+          this.stuckRetries += 1;
+          if (this.stuckRetries >= 2) {
+            this.stuckRetries = 0;
+            this.advanceWaypoint();
+          } else {
+            const toTarget = Math.atan2(target.y - this.y, target.x - this.x);
+            this.recoveryAngle = CollisionSystem.normalizeAngle(
+              toTarget + (this.stuckRetries % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5)
+            );
+            this.recoveryTimer = 0.55;
+          }
+        }
+      }
     }
 
     const renderLerp = Math.min(1, dt * 26);
@@ -1836,16 +1929,38 @@ const LEVEL_DEFINITIONS = [
     ],
     guards: [
       {
+        id: "s2-west-entry",
         waypoints: [{ x: 142, y: 195 }, { x: 142, y: 575 }],
         patrolBounds: { x: 40, y: 150, w: 135, h: 485 },
         patrolMode: "pingpong",
-        speed: 96,
-        turnSpeed: 5.0,
-        fov: Math.PI / 3.1,
-        visionRange: 172,
-        pauseDuration: 0.55
+        speed: 92,
+        turnSpeed: 4.8,
+        fov: Math.PI / 3.2,
+        visionRange: 168,
+        detectionRate: 1.35,
+        suspicionDecay: 0.7,
+        pauseDuration: 0.65
       },
       {
+        id: "s2-nw-vault",
+        waypoints: [
+          { x: 255, y: 68 },
+          { x: 470, y: 68 },
+          { x: 470, y: 148 },
+          { x: 335, y: 148 }
+        ],
+        patrolBounds: { x: 215, y: 24, w: 295, h: 162 },
+        patrolMode: "pingpong",
+        speed: 86,
+        turnSpeed: 4.6,
+        fov: Math.PI / 2.8,
+        visionRange: 162,
+        detectionRate: 1.25,
+        suspicionDecay: 0.65,
+        pauseDuration: 0.7
+      },
+      {
+        id: "s2-mid-west",
         waypoints: [
           { x: 265, y: 252 },
           { x: 455, y: 252 },
@@ -1858,9 +1973,12 @@ const LEVEL_DEFINITIONS = [
         turnSpeed: 5.2,
         fov: Math.PI / 3,
         visionRange: 178,
+        detectionRate: 1.5,
+        suspicionDecay: 0.6,
         pauseDuration: 0.45
       },
       {
+        id: "s2-central-vault",
         waypoints: [
           { x: 605, y: 266 },
           { x: 775, y: 266 },
@@ -1869,23 +1987,48 @@ const LEVEL_DEFINITIONS = [
         ],
         patrolBounds: { x: 556, y: 224, w: 320, h: 252 },
         patrolMode: "loop",
-        speed: 108,
-        turnSpeed: 5.2,
-        fov: Math.PI / 3,
-        visionRange: 182,
+        speed: 110,
+        turnSpeed: 5.4,
+        fov: Math.PI / 3.1,
+        visionRange: 184,
+        detectionRate: 1.6,
+        suspicionDecay: 0.58,
         pauseDuration: 0.4
       },
       {
+        id: "s2-north-express",
         waypoints: [{ x: 600, y: 68 }, { x: 1175, y: 68 }],
         patrolBounds: { x: 556, y: 20, w: 695, h: 160 },
         patrolMode: "pingpong",
-        speed: 115,
-        turnSpeed: 5.4,
-        fov: Math.PI / 3.2,
-        visionRange: 188,
-        pauseDuration: 0.5
+        speed: 122,
+        turnSpeed: 5.6,
+        fov: Math.PI / 3.4,
+        visionRange: 196,
+        detectionRate: 1.75,
+        suspicionDecay: 0.55,
+        pauseDuration: 0.45
       },
       {
+        id: "s2-south-corridor",
+        waypoints: [
+          { x: 265, y: 652 },
+          { x: 850, y: 652 },
+          { x: 850, y: 552 },
+          { x: 595, y: 552 },
+          { x: 595, y: 652 }
+        ],
+        patrolBounds: { x: 220, y: 520, w: 660, h: 180 },
+        patrolMode: "pingpong",
+        speed: 98,
+        turnSpeed: 5.0,
+        fov: Math.PI / 2.9,
+        visionRange: 174,
+        detectionRate: 1.42,
+        suspicionDecay: 0.62,
+        pauseDuration: 0.55
+      },
+      {
+        id: "s2-east-vault",
         waypoints: [
           { x: 965, y: 315 },
           { x: 1185, y: 315 },
@@ -1894,10 +2037,12 @@ const LEVEL_DEFINITIONS = [
         ],
         patrolBounds: { x: 916, y: 274, w: 344, h: 350 },
         patrolMode: "pingpong",
-        speed: 105,
-        turnSpeed: 5.1,
-        fov: Math.PI / 3,
-        visionRange: 180,
+        speed: 114,
+        turnSpeed: 5.3,
+        fov: Math.PI / 3.0,
+        visionRange: 186,
+        detectionRate: 1.65,
+        suspicionDecay: 0.55,
         pauseDuration: 0.5
       }
     ]
@@ -2078,6 +2223,27 @@ class LevelSystem {
     }
 
     return null;
+  }
+
+  resolveGuardOverlaps() {
+    const guards = this.levels.guards;
+    if (guards.length < 2) return;
+    const walls = this.levels.colliders;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < guards.length; i++) {
+        for (let j = i + 1; j < guards.length; j++) {
+          if (CollisionSystem.resolveCircleCircle(guards[i], guards[j], 4)) {
+            for (const blocker of walls) {
+              CollisionSystem.resolveCircleRect(guards[i], blocker);
+              CollisionSystem.resolveCircleRect(guards[j], blocker);
+            }
+            guards[i].clampToPatrolArea();
+            guards[j].clampToPatrolArea();
+          }
+        }
+      }
+    }
   }
 
   update(dt) {
@@ -3125,6 +3291,27 @@ class TimerSystem {
     this.running = false;
   }
 
+  resolveGuardOverlaps() {
+    const guards = this.levels.guards;
+    if (guards.length < 2) return;
+    const walls = this.levels.colliders;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < guards.length; i++) {
+        for (let j = i + 1; j < guards.length; j++) {
+          if (CollisionSystem.resolveCircleCircle(guards[i], guards[j], 4)) {
+            for (const blocker of walls) {
+              CollisionSystem.resolveCircleRect(guards[i], blocker);
+              CollisionSystem.resolveCircleRect(guards[j], blocker);
+            }
+            guards[i].clampToPatrolArea();
+            guards[j].clampToPatrolArea();
+          }
+        }
+      }
+    }
+  }
+
   update(dt) {
     if (this.running) {
       this.elapsed += dt;
@@ -3759,6 +3946,27 @@ class GameEngine {
     this.applySettingsToUI();
   }
 
+  resolveGuardOverlaps() {
+    const guards = this.levels.guards;
+    if (guards.length < 2) return;
+    const walls = this.levels.colliders;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < guards.length; i++) {
+        for (let j = i + 1; j < guards.length; j++) {
+          if (CollisionSystem.resolveCircleCircle(guards[i], guards[j], 4)) {
+            for (const blocker of walls) {
+              CollisionSystem.resolveCircleRect(guards[i], blocker);
+              CollisionSystem.resolveCircleRect(guards[j], blocker);
+            }
+            guards[i].clampToPatrolArea();
+            guards[j].clampToPatrolArea();
+          }
+        }
+      }
+    }
+  }
+
   update(dt) {
     this.levels.update(dt);
     this.renderer.updateEffects(dt);
@@ -3828,7 +4036,7 @@ class GameEngine {
     let alertGuard = null;
 
     for (const guard of this.levels.guards) {
-      guard.update(dt, this.player, this.levels.colliders, visionScale);
+      guard.update(dt, this.player, this.levels.colliders, visionScale, this.levels.guards);
       if (guard.suspicion > maxSuspicion) {
         maxSuspicion = guard.suspicion;
       }
@@ -3842,6 +4050,7 @@ class GameEngine {
         maxGuardState = GUARD_STATES.SUSPICIOUS;
       }
     }
+    this.resolveGuardOverlaps();
     this.maxSuspicion = maxSuspicion;
 
     if (
