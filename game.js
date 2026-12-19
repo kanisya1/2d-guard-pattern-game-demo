@@ -82,6 +82,7 @@ class SettingsSystem {
       musicVolume: 0.55,
       sfxEnabled: true,
       showPatrolPaths: true,
+      dynamicLighting: true,
       touchMode: "auto"
     };
     this.data = this.load();
@@ -97,6 +98,7 @@ class SettingsSystem {
         musicVolume: typeof parsed.musicVolume === "number" ? Math.max(0, Math.min(1, parsed.musicVolume)) : this.defaults.musicVolume,
         sfxEnabled: typeof parsed.sfxEnabled === "boolean" ? parsed.sfxEnabled : this.defaults.sfxEnabled,
         showPatrolPaths: typeof parsed.showPatrolPaths === "boolean" ? parsed.showPatrolPaths : this.defaults.showPatrolPaths,
+        dynamicLighting: typeof parsed.dynamicLighting === "boolean" ? parsed.dynamicLighting : this.defaults.dynamicLighting,
         touchMode: ["auto", "on", "off"].includes(parsed.touchMode) ? parsed.touchMode : this.defaults.touchMode
       };
     } catch {
@@ -667,6 +669,8 @@ class Player {
   reset(spawn) {
     this.x = spawn.x;
     this.y = spawn.y;
+    this.renderX = spawn.x;
+    this.renderY = spawn.y;
     this.vx = 0;
     this.vy = 0;
     this.angle = 0;
@@ -674,9 +678,11 @@ class Player {
     this.isMoving = false;
     this.noiseRadius = 0;
     this.pulsePhase = 0;
+    this.trailTimer = 0;
+    this.trail = [];
   }
 
-  update(dt, input, walls, bounds) {
+  update(dt, input, colliders, bounds) {
     const move = input.getMovementVector();
     this.isSneaking = move.sneaking;
     this.isMoving = move.x !== 0 || move.y !== 0;
@@ -688,13 +694,38 @@ class Player {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Resolve collisions against inner walls and world borders.
-    for (const wall of walls) {
-      CollisionSystem.resolveCircleRect(this, wall);
+    // Resolve collisions against walls, obstacles, and world borders.
+    for (const blocker of colliders) {
+      CollisionSystem.resolveCircleRect(this, blocker);
     }
     const pad = GAME_CONFIG.WALL_THICKNESS + this.radius;
     this.x = CollisionSystem.clamp(this.x, pad, bounds.width - pad);
     this.y = CollisionSystem.clamp(this.y, pad, bounds.height - pad);
+
+    // Smooth visual interpolation for fluid rendering on high-refresh displays
+    const lerp = Math.min(1, dt * 28);
+    this.renderX += (this.x - this.renderX) * lerp;
+    this.renderY += (this.y - this.renderY) * lerp;
+
+    // Update stealth motion trail
+    this.trailTimer += dt;
+    if (this.isMoving && this.trailTimer >= (this.isSneaking ? 0.09 : 0.05)) {
+      this.trailTimer = 0;
+      this.trail.push({
+        x: this.renderX,
+        y: this.renderY,
+        life: 0.35,
+        maxLife: 0.35,
+        sneak: this.isSneaking
+      });
+      if (this.trail.length > 10) this.trail.shift();
+    }
+    for (let i = this.trail.length - 1; i >= 0; i--) {
+      this.trail[i].life -= dt;
+      if (this.trail[i].life <= 0) {
+        this.trail.splice(i, 1);
+      }
+    }
 
     if (this.isMoving) {
       const targetAngle = Math.atan2(move.y, move.x);
@@ -708,8 +739,25 @@ class Player {
   }
 
   render(ctx, assets) {
+    // Render fading movement trail under operative
+    for (const node of this.trail) {
+      const alpha = (node.life / node.maxLife) * (node.sneak ? 0.16 : 0.24);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.sneak ? 4 : 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = node.sneak
+        ? `rgba(16, 185, 129, ${alpha})`
+        : `rgba(34, 211, 238, ${alpha})`;
+      ctx.fill();
+    }
+
     ctx.save();
-    ctx.translate(this.x, this.y);
+    ctx.translate(this.renderX, this.renderY);
+
+    // Ground contact shadow
+    ctx.beginPath();
+    ctx.ellipse(2, 4, this.radius * 0.95, this.radius * 0.8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fill();
 
     // Subtle acoustic stealth signature ring
     if (this.noiseRadius > 4) {
@@ -727,13 +775,25 @@ class Player {
 
     ctx.rotate(this.angle);
 
+    // Subtle forward tactical visor glow
+    const visorGrad = ctx.createRadialGradient(6, 0, 2, 6, 0, 56);
+    visorGrad.addColorStop(0, this.isSneaking ? "rgba(16, 185, 129, 0.26)" : "rgba(34, 211, 238, 0.24)");
+    visorGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 56, -0.38, 0.38);
+    ctx.closePath();
+    ctx.fillStyle = visorGrad;
+    ctx.fill();
+
     const sprite = assets.get("player");
+    const scale = this.isSneaking ? 0.9 : 1;
     if (sprite) {
-      const size = this.radius * 2.25;
+      const size = this.radius * 2.25 * scale;
       ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
     } else {
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+      ctx.arc(0, 0, this.radius * scale, 0, Math.PI * 2);
       ctx.fillStyle = this.isSneaking ? "#064e3b" : "#0e7490";
       ctx.fill();
       ctx.lineWidth = 2.5;
@@ -741,7 +801,7 @@ class Player {
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(this.radius * 0.48, 0, 3.5, 0, Math.PI * 2);
+      ctx.arc(this.radius * 0.48 * scale, 0, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = "#10b981";
       ctx.fill();
     }
@@ -979,6 +1039,13 @@ const LEVEL_DEFINITIONS = [
     parTime: 35,
     playerSpawn: { x: 74, y: 465 },
     exitZone: { x: 856, y: 44, w: 68, h: 68 },
+    corridors: [
+      { x: 34, y: 44, w: 96, h: 460 },
+      { x: 130, y: 44, w: 794, h: 64 },
+      { x: 196, y: 168, w: 158, h: 336 },
+      { x: 416, y: 112, w: 294, h: 266 },
+      { x: 778, y: 112, w: 146, h: 392 }
+    ],
     walls: [
       { x: 150, y: 310, w: 34, h: 214 },
       { x: 150, y: 120, w: 220, h: 32 },
@@ -986,6 +1053,19 @@ const LEVEL_DEFINITIONS = [
       { x: 520, y: 95, w: 34, h: 215 },
       { x: 520, y: 390, w: 240, h: 32 },
       { x: 730, y: 160, w: 34, h: 150 }
+    ],
+    obstacles: [
+      { x: 56, y: 210, w: 52, h: 52, kind: "console" },
+      { x: 300, y: 315, w: 40, h: 48, kind: "crate" },
+      { x: 580, y: 460, w: 60, h: 36, kind: "console" },
+      { x: 645, y: 65, w: 44, h: 44, kind: "pillar" }
+    ],
+    lights: [
+      { x: 84, y: 460, radius: 135, color: "34, 211, 238", intensity: 0.2 },
+      { x: 255, y: 74, radius: 145, color: "16, 185, 129", intensity: 0.18 },
+      { x: 450, y: 260, radius: 165, color: "56, 189, 248", intensity: 0.16 },
+      { x: 645, y: 230, radius: 145, color: "16, 185, 129", intensity: 0.18 },
+      { x: 888, y: 80, radius: 150, color: "16, 185, 129", intensity: 0.22 }
     ],
     objectives: [
       { id: "intel-1", x: 255, y: 70 },
@@ -1031,6 +1111,13 @@ const LEVEL_DEFINITIONS = [
     parTime: 48,
     playerSpawn: { x: 74, y: 74 },
     exitZone: { x: 856, y: 428, w: 68, h: 68 },
+    corridors: [
+      { x: 36, y: 36, w: 104, h: 468 },
+      { x: 140, y: 238, w: 190, h: 62 },
+      { x: 384, y: 40, w: 84, h: 464 },
+      { x: 468, y: 40, w: 456, h: 138 },
+      { x: 526, y: 280, w: 398, h: 224 }
+    ],
     walls: [
       { x: 155, y: 16, w: 32, h: 210 },
       { x: 155, y: 310, w: 210, h: 32 },
@@ -1039,6 +1126,19 @@ const LEVEL_DEFINITIONS = [
       { x: 480, y: 315, w: 32, h: 209 },
       { x: 690, y: 90, w: 32, h: 220 },
       { x: 690, y: 390, w: 140, h: 32 }
+    ],
+    obstacles: [
+      { x: 198, y: 145, w: 32, h: 44, kind: "console" },
+      { x: 295, y: 390, w: 46, h: 42, kind: "crate" },
+      { x: 560, y: 248, w: 54, h: 34, kind: "console" },
+      { x: 855, y: 210, w: 44, h: 48, kind: "pillar" }
+    ],
+    lights: [
+      { x: 74, y: 74, radius: 130, color: "34, 211, 238", intensity: 0.2 },
+      { x: 260, y: 450, radius: 145, color: "16, 185, 129", intensity: 0.18 },
+      { x: 430, y: 270, radius: 165, color: "56, 189, 248", intensity: 0.16 },
+      { x: 570, y: 120, radius: 145, color: "16, 185, 129", intensity: 0.18 },
+      { x: 890, y: 462, radius: 155, color: "16, 185, 129", intensity: 0.22 }
     ],
     objectives: [
       { id: "intel-1", x: 260, y: 450 },
@@ -1093,14 +1193,18 @@ const LEVEL_DEFINITIONS = [
 ];
 
 /**
- * Manages level loading, walls, objectives, guards, and extraction state.
+ * Manages level loading, walls, corridors, obstacles, objectives, guards, and extraction state.
  */
 class LevelSystem {
   constructor(definitions) {
     this.definitions = definitions;
     this.currentIndex = 0;
     this.current = null;
+    this.corridors = [];
     this.walls = [];
+    this.obstacles = [];
+    this.colliders = [];
+    this.lights = [];
     this.objectives = [];
     this.guards = [];
     this.pulse = 0;
@@ -1126,7 +1230,11 @@ class LevelSystem {
       { x: W - wt, y: 0, w: wt, h: H }
     ];
 
+    this.corridors = (def.corridors || []).map((c) => ({ ...c }));
     this.walls = [...borderWalls, ...def.walls.map((w) => ({ ...w }))];
+    this.obstacles = (def.obstacles || []).map((o) => ({ ...o }));
+    this.colliders = [...this.walls, ...this.obstacles];
+    this.lights = (def.lights || []).map((l) => ({ ...l }));
     this.objectives = def.objectives.map((o) => ({
       ...o,
       radius: 13,
@@ -1153,11 +1261,11 @@ class LevelSystem {
     const H = GAME_CONFIG.WORLD_HEIGHT;
     const step = GAME_CONFIG.GRID_SIZE;
 
-    ctx.fillStyle = "#070c14";
+    ctx.fillStyle = "#060a11";
     ctx.fillRect(0, 0, W, H);
 
     // Subtle tactical blueprint grid
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.055)";
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.05)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = step; x < W; x += step) {
@@ -1169,6 +1277,32 @@ class LevelSystem {
       ctx.lineTo(W, y);
     }
     ctx.stroke();
+
+    // Recessed corridor plates & walkway trim
+    for (const cor of this.corridors) {
+      ctx.fillStyle = "rgba(15, 25, 39, 0.58)";
+      ctx.fillRect(cor.x, cor.y, cor.w, cor.h);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.09)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cor.x + 0.5, cor.y + 0.5, cor.w - 1, cor.h - 1);
+
+      // Subtle centerline guide inside corridors
+      ctx.save();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      ctx.setLineDash([8, 10]);
+      ctx.beginPath();
+      if (cor.w >= cor.h) {
+        const cy = cor.y + cor.h / 2;
+        ctx.moveTo(cor.x + 12, cy);
+        ctx.lineTo(cor.x + cor.w - 12, cy);
+      } else {
+        const cx = cor.x + cor.w / 2;
+        ctx.moveTo(cx, cor.y + 12);
+        ctx.lineTo(cx, cor.y + cor.h - 12);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   renderExitZone(ctx) {
@@ -1178,7 +1312,7 @@ class LevelSystem {
 
     ctx.save();
     ctx.fillStyle = unlocked
-      ? `rgba(16, 185, 129, ${0.14 + 0.08 * Math.sin(this.pulse)})`
+      ? `rgba(16, 185, 129, ${0.16 + 0.08 * Math.sin(this.pulse)})`
       : "rgba(100, 116, 139, 0.08)";
     ctx.strokeStyle = unlocked
       ? `rgba(52, 211, 153, ${glow})`
@@ -1186,6 +1320,25 @@ class LevelSystem {
     ctx.lineWidth = 2;
     ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
     ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+
+    // Corner bracket accents for extraction pad
+    const b = 10;
+    ctx.strokeStyle = unlocked ? "#34d399" : "#64748b";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(exit.x, exit.y + b);
+    ctx.lineTo(exit.x, exit.y);
+    ctx.lineTo(exit.x + b, exit.y);
+    ctx.moveTo(exit.x + exit.w - b, exit.y);
+    ctx.lineTo(exit.x + exit.w, exit.y);
+    ctx.lineTo(exit.x + exit.w, exit.y + b);
+    ctx.moveTo(exit.x, exit.y + exit.h - b);
+    ctx.lineTo(exit.x, exit.y + exit.h);
+    ctx.lineTo(exit.x + b, exit.y + exit.h);
+    ctx.moveTo(exit.x + exit.w - b, exit.y + exit.h);
+    ctx.lineTo(exit.x + exit.w, exit.y + exit.h);
+    ctx.lineTo(exit.x + exit.w, exit.y + exit.h - b);
+    ctx.stroke();
 
     ctx.font = "bold 11px Consolas, monospace";
     ctx.textAlign = "center";
@@ -1197,12 +1350,73 @@ class LevelSystem {
 
   renderWalls(ctx) {
     ctx.save();
+    // Drop shadows first so walls sit crisply above floor
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     for (const wall of this.walls) {
-      ctx.fillStyle = "#142030";
+      ctx.fillRect(wall.x + 5, wall.y + 6, wall.w, wall.h);
+    }
+
+    for (const wall of this.walls) {
+      const grad = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.h);
+      grad.addColorStop(0, "#1a283b");
+      grad.addColorStop(1, "#101927");
+      ctx.fillStyle = grad;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.28)";
+
+      // Inner structural bevel & crisp collision boundary outline
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.34)";
       ctx.lineWidth = 1.25;
       ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
+
+      if (wall.w > 24 && wall.h > 24) {
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
+        ctx.strokeRect(wall.x + 4.5, wall.y + 4.5, wall.w - 9, wall.h - 9);
+      }
+    }
+    ctx.restore();
+  }
+
+  renderObstacles(ctx) {
+    ctx.save();
+    for (const obs of this.obstacles) {
+      // Cast shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+      ctx.fillRect(obs.x + 4, obs.y + 5, obs.w, obs.h);
+
+      if (obs.kind === "console") {
+        ctx.fillStyle = "#162436";
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
+        ctx.lineWidth = 1.25;
+        ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+        // Illuminated server/terminal strips
+        ctx.fillStyle = "rgba(34, 211, 238, 0.45)";
+        ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, 4);
+        ctx.fillStyle = "rgba(16, 185, 129, 0.55)";
+        ctx.fillRect(obs.x + 6, obs.y + obs.h - 10, 10, 3);
+      } else if (obs.kind === "pillar") {
+        ctx.fillStyle = "#1a2638";
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
+        ctx.strokeRect(obs.x + 7.5, obs.y + 7.5, obs.w - 15, obs.h - 15);
+      } else {
+        // Tactical crate
+        ctx.fillStyle = "#1b2836";
+        ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
+        ctx.lineWidth = 1.25;
+        ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+        ctx.beginPath();
+        ctx.moveTo(obs.x + 4, obs.y + 4);
+        ctx.lineTo(obs.x + obs.w - 4, obs.y + obs.h - 4);
+        ctx.moveTo(obs.x + obs.w - 4, obs.y + 4);
+        ctx.lineTo(obs.x + 4, obs.y + obs.h - 4);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.16)";
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -1235,6 +1449,156 @@ class LevelSystem {
         ctx.stroke();
       }
       ctx.restore();
+    }
+  }
+}
+
+/**
+ * Phase 3: High-performance 2D Stealth Rendering System with offscreen environment
+ * caching (floors, corridors, walls, obstacles) and dynamic half-res lighting.
+ */
+class RenderSystem {
+  constructor(assets) {
+    this.assets = assets;
+    this.staticEnvCanvas = document.createElement("canvas");
+    this.staticEnvCanvas.width = GAME_CONFIG.WORLD_WIDTH;
+    this.staticEnvCanvas.height = GAME_CONFIG.WORLD_HEIGHT;
+    this.staticCtx = this.staticEnvCanvas.getContext("2d");
+
+    // Half-resolution offscreen lighting canvas for smooth 60fps mobile/desktop compositing
+    this.lightScale = 0.5;
+    this.lightingCanvas = document.createElement("canvas");
+    this.lightingCanvas.width = Math.round(GAME_CONFIG.WORLD_WIDTH * this.lightScale);
+    this.lightingCanvas.height = Math.round(GAME_CONFIG.WORLD_HEIGHT * this.lightScale);
+    this.lightCtx = this.lightingCanvas.getContext("2d");
+
+    this.cachedLevelId = null;
+  }
+
+  invalidateCache() {
+    this.cachedLevelId = null;
+  }
+
+  ensureStaticEnvironment(levels) {
+    if (!levels.current || this.cachedLevelId === levels.current.id) return;
+    this.cachedLevelId = levels.current.id;
+
+    const sctx = this.staticCtx;
+    sctx.clearRect(0, 0, GAME_CONFIG.WORLD_WIDTH, GAME_CONFIG.WORLD_HEIGHT);
+    levels.renderFloor(sctx);
+    levels.renderWalls(sctx);
+    levels.renderObstacles(sctx);
+  }
+
+  renderLighting(ctx, levels, player) {
+    const lw = this.lightingCanvas.width;
+    const lh = this.lightingCanvas.height;
+    const scale = this.lightScale;
+    const lctx = this.lightCtx;
+
+    // 1. Fill ambient stealth darkness veil
+    lctx.save();
+    lctx.globalCompositeOperation = "source-over";
+    lctx.clearRect(0, 0, lw, lh);
+    lctx.fillStyle = "rgba(3, 6, 12, 0.52)";
+    lctx.fillRect(0, 0, lw, lh);
+
+    // 2. Carve radial light pools (destination-out)
+    lctx.globalCompositeOperation = "destination-out";
+
+    const carveLight = (x, y, radius, strength = 1) => {
+      const sx = x * scale;
+      const sy = y * scale;
+      const sr = radius * scale;
+      const g = lctx.createRadialGradient(sx, sy, sr * 0.12, sx, sy, sr);
+      g.addColorStop(0, `rgba(0, 0, 0, ${strength})`);
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      lctx.fillStyle = g;
+      lctx.beginPath();
+      lctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      lctx.fill();
+    };
+
+    // Operative ambient visibility radius + forward headlamp look pool
+    const playerLightR = player.isSneaking ? 130 : 165;
+    carveLight(player.renderX, player.renderY, playerLightR, 0.96);
+    carveLight(
+      player.renderX + Math.cos(player.angle) * 44,
+      player.renderY + Math.sin(player.angle) * 44,
+      95,
+      0.75
+    );
+
+    // Corridor / room overhead lamps
+    for (const light of levels.lights) {
+      carveLight(light.x, light.y, light.radius, 0.72);
+    }
+
+    // Active intel cores & extraction zone
+    for (const obj of levels.objectives) {
+      if (!obj.collected) carveLight(obj.x, obj.y, 76, 0.85);
+    }
+    const exit = levels.current.exitZone;
+    carveLight(exit.x + exit.w / 2, exit.y + exit.h / 2, 115, 0.85);
+
+    lctx.restore();
+
+    // Composite darkness mask over world
+    ctx.save();
+    ctx.drawImage(
+      this.lightingCanvas,
+      0,
+      0,
+      GAME_CONFIG.WORLD_WIDTH,
+      GAME_CONFIG.WORLD_HEIGHT
+    );
+
+    // 3. Soft additive atmospheric bloom for overhead security lights
+    ctx.globalCompositeOperation = "lighter";
+    for (const light of levels.lights) {
+      const bloom = ctx.createRadialGradient(light.x, light.y, 2, light.x, light.y, light.radius * 0.72);
+      bloom.addColorStop(0, `rgba(${light.color}, ${light.intensity})`);
+      bloom.addColorStop(1, `rgba(${light.color}, 0)`);
+      ctx.fillStyle = bloom;
+      ctx.beginPath();
+      ctx.arc(light.x, light.y, light.radius * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  renderScene(ctx, levels, player, settings) {
+    this.ensureStaticEnvironment(levels);
+
+    // Blit cached floor, corridors, walls, and obstacles in a single draw call
+    ctx.drawImage(
+      this.staticEnvCanvas,
+      0,
+      0,
+      GAME_CONFIG.WORLD_WIDTH,
+      GAME_CONFIG.WORLD_HEIGHT
+    );
+
+    levels.renderExitZone(ctx);
+
+    if (settings.showPatrolPaths) {
+      for (const guard of levels.guards) {
+        guard.renderPatrolPath(ctx);
+      }
+    }
+    for (const guard of levels.guards) {
+      guard.renderVisionCone(ctx);
+    }
+
+    levels.renderObjectives(ctx, this.assets);
+    player.render(ctx, this.assets);
+
+    for (const guard of levels.guards) {
+      guard.renderBody(ctx, this.assets);
+    }
+
+    if (settings.dynamicLighting) {
+      this.renderLighting(ctx, levels, player);
     }
   }
 }
@@ -1413,6 +1777,7 @@ class GameEngine {
       settingMusicVolumeVal: document.getElementById("settingMusicVolumeVal"),
       settingSfxToggle: document.getElementById("settingSfxToggle"),
       settingPatrolToggle: document.getElementById("settingPatrolToggle"),
+      settingLightingToggle: document.getElementById("settingLightingToggle"),
       settingTouchMode: document.getElementById("settingTouchMode"),
       settingResetData: document.getElementById("settingResetData"),
       btnExitReconnect: document.getElementById("btnExitReconnect"),
@@ -1437,6 +1802,7 @@ class GameEngine {
     this.audio = new AudioSystem(this.settings);
     this.input = new InputSystem();
     this.levels = new LevelSystem(LEVEL_DEFINITIONS);
+    this.renderer = new RenderSystem(this.assets);
     this.scoreSystem = new ScoreSystem();
     this.timer = new TimerSystem();
     this.menuPreview = new MenuCharacterPreview(this.dom.menuCharacterCanvas, this.assets);
@@ -1460,11 +1826,16 @@ class GameEngine {
 
     this.configureCanvasResolution();
     window.addEventListener("resize", () => this.configureCanvasResolution());
+    if (typeof ResizeObserver === "function" && this.canvasFrame) {
+      this.resizeObserver = new ResizeObserver(() => this.configureCanvasResolution());
+      this.resizeObserver.observe(this.canvasFrame);
+    }
 
     this.input.bind(this.dom.touchControls, this.dom.btnTouchSneak);
     this.bindUIEvents();
     this.applySettingsToUI();
     this.renderLevelSelectCards();
+    this.loadSector(0);
 
     this.openMainMenu("home");
     requestAnimationFrame((ts) => this.loop(ts));
@@ -1472,8 +1843,12 @@ class GameEngine {
 
   configureCanvasResolution() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = GAME_CONFIG.WORLD_WIDTH * dpr;
-    this.canvas.height = GAME_CONFIG.WORLD_HEIGHT * dpr;
+    const targetW = Math.round(GAME_CONFIG.WORLD_WIDTH * dpr);
+    const targetH = Math.round(GAME_CONFIG.WORLD_HEIGHT * dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -1589,6 +1964,14 @@ class GameEngine {
       this.applySettingsToUI();
     });
 
+    this.dom.settingLightingToggle.addEventListener("click", () => {
+      this.audio.unlock();
+      this.settings.data.dynamicLighting = !this.settings.data.dynamicLighting;
+      this.settings.save();
+      this.audio.playMenuClick();
+      this.applySettingsToUI();
+    });
+
     this.dom.settingTouchMode.addEventListener("click", () => {
       this.audio.unlock();
       const order = ["auto", "on", "off"];
@@ -1664,9 +2047,11 @@ class GameEngine {
     this.dom.settingSfxToggle.textContent = s.sfxEnabled ? "ON" : "OFF";
     this.dom.settingSfxToggle.setAttribute("aria-pressed", String(s.sfxEnabled));
 
-    // Patrol path visibility
+    // Patrol path & lighting visibility
     this.dom.settingPatrolToggle.textContent = s.showPatrolPaths ? "VISIBLE" : "HIDDEN";
     this.dom.settingPatrolToggle.setAttribute("aria-pressed", String(s.showPatrolPaths));
+    this.dom.settingLightingToggle.textContent = s.dynamicLighting ? "DYNAMIC" : "STANDARD";
+    this.dom.settingLightingToggle.setAttribute("aria-pressed", String(s.dynamicLighting));
 
     // Touch controls mode
     this.appShell.classList.remove("touch-force-on", "touch-force-off");
@@ -1791,7 +2176,11 @@ class GameEngine {
 
   loadSector(index) {
     const levelDef = this.levels.loadLevel(index);
+    this.renderer.invalidateCache();
     this.player.reset(levelDef.playerSpawn);
+    for (const guard of this.levels.guards) {
+      guard.computeVisionPolygon(this.levels.colliders);
+    }
     this.scoreSystem.resetSectorFlags();
     this.timer.reset();
     this.cautionToneCooldown = 0;
@@ -1863,7 +2252,7 @@ class GameEngine {
       width: GAME_CONFIG.WORLD_WIDTH,
       height: GAME_CONFIG.WORLD_HEIGHT
     };
-    this.player.update(dt, this.input, this.levels.walls, bounds);
+    this.player.update(dt, this.input, this.levels.colliders, bounds);
 
     // Check intel objective pickups
     for (const obj of this.levels.objectives) {
@@ -1877,7 +2266,7 @@ class GameEngine {
     // Update guards & evaluate stealth alert level
     let maxGuardState = GUARD_STATES.PATROL;
     for (const guard of this.levels.guards) {
-      guard.update(dt, this.player, this.levels.walls);
+      guard.update(dt, this.player, this.levels.colliders);
       if (guard.state === GUARD_STATES.ALERT) {
         maxGuardState = GUARD_STATES.ALERT;
       } else if (
@@ -1925,26 +2314,7 @@ class GameEngine {
   }
 
   render() {
-    const ctx = this.ctx;
-    this.levels.renderFloor(ctx);
-    this.levels.renderExitZone(ctx);
-
-    if (this.settings.data.showPatrolPaths) {
-      for (const guard of this.levels.guards) {
-        guard.renderPatrolPath(ctx);
-      }
-    }
-    for (const guard of this.levels.guards) {
-      guard.renderVisionCone(ctx);
-    }
-
-    this.levels.renderWalls(ctx);
-    this.levels.renderObjectives(ctx, this.assets);
-    this.player.render(ctx, this.assets);
-
-    for (const guard of this.levels.guards) {
-      guard.renderBody(ctx, this.assets);
-    }
+    this.renderer.renderScene(this.ctx, this.levels, this.player, this.settings.data);
   }
 
   syncHUD(guardState = GUARD_STATES.PATROL) {
