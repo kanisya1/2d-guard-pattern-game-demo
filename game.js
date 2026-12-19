@@ -3118,11 +3118,17 @@ class LevelSystem {
     ctx.restore();
   }
 
-  renderLaserZones(ctx) {
+  renderLaserZones(ctx, player = null) {
     if (this.laserZones.length === 0) return;
     ctx.save();
     for (const lz of this.laserZones) {
       const pulse = 0.55 + Math.sin(this.pulse * 2.2) * 0.25;
+      let playerNear = false;
+      if (player && !player.hiddenLocker && (lz.active || lz.warning)) {
+        const cx = CollisionSystem.clamp(player.x, lz.x, lz.x + lz.w);
+        const cy = CollisionSystem.clamp(player.y, lz.y, lz.y + lz.h);
+        playerNear = Math.hypot(player.x - cx, player.y - cy) < player.radius + 42;
+      }
       // Floor security strip (crimson active, amber warning, emerald safe/inactive)
       ctx.fillStyle = lz.active
         ? `rgba(244, 63, 94, ${0.18 * pulse})`
@@ -3154,6 +3160,12 @@ class LevelSystem {
             ? `${lz.label}: WARN`
             : `${lz.label}: SAFE`;
       ctx.fillText(statusText, lz.x + lz.w * 0.5, lz.y - 8);
+
+      if (playerNear) {
+        const warnLabel = lz.active ? "! DANGER: ACTIVE LASER !" : "! LASER ACTIVATING !";
+        ctx.fillStyle = lz.active ? "#fecdd3" : "#fde047";
+        ctx.fillText(warnLabel, lz.x + lz.w * 0.5, lz.y - 20);
+      }
 
       if (!lz.active) {
         // Show warning preview beam before reactivation, or safe crossing indicator when inactive
@@ -3647,7 +3659,7 @@ class RenderSystem {
     levels.renderHideZones(ctx, player);
     levels.renderLockedGates(ctx);
     levels.renderMovingBarriers(ctx);
-    levels.renderLaserZones(ctx);
+    levels.renderLaserZones(ctx, player);
     levels.renderSwitches(ctx);
     levels.renderDynamicObstacles(ctx);
     levels.renderExitZone(ctx);
@@ -4439,6 +4451,7 @@ class GameEngine {
     this.timer.setLimit(levelDef.timeLimit || null);
     this.timeoutGameOver = false;
     this.laserTripGameOver = false;
+    this.nearbyDangerLaser = null;
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
     this.lastMaxGuardState = GUARD_STATES.PATROL;
@@ -4679,14 +4692,30 @@ class GameEngine {
     );
     this.renderer.updateCamera(this.player, this.levels, dt);
 
-    // Check active laser security zones with exact circle-AABB collision
+    // Check active & approaching laser security zones with solid barrier prevention
+    this.nearbyDangerLaser = null;
     if (!this.player.hiddenLocker) {
       for (const lz of this.levels.laserZones) {
-        if (!lz.active) continue;
         const closestX = CollisionSystem.clamp(this.player.x, lz.x, lz.x + lz.w);
         const closestY = CollisionSystem.clamp(this.player.y, lz.y, lz.y + lz.h);
         const dist = Math.hypot(this.player.x - closestX, this.player.y - closestY);
-        if (dist < this.player.radius - 2) {
+
+        if (!lz.active) {
+          if (lz.warning && dist < this.player.radius + 42) {
+            this.nearbyDangerLaser = lz;
+          }
+          continue;
+        }
+
+        if (dist < this.player.radius + 42) {
+          this.nearbyDangerLaser = lz;
+        }
+
+        if (dist < this.player.radius) {
+          // Physically prevent passing through active laser barrier
+          CollisionSystem.resolveCircleRect(this.player, lz);
+          this.player.renderX = this.player.x;
+          this.player.renderY = this.player.y;
           this.laserTripGameOver = true;
           this.state = GAME_STATES.CAUGHT;
           this.timer.pause();
@@ -4866,6 +4895,10 @@ class GameEngine {
     } else if (guardState === GUARD_STATES.SUSPICIOUS) {
       const pct = Math.min(99, Math.round(this.maxSuspicion * 100));
       badge.textContent = `CAUTION ${pct}%`;
+      badge.classList.add("status-caution");
+      this.canvasFrame.classList.add("state-caution");
+    } else if (this.nearbyDangerLaser) {
+      badge.textContent = this.nearbyDangerLaser.active ? "LASER DANGER" : "LASER WARNING";
       badge.classList.add("status-caution");
       this.canvasFrame.classList.add("state-caution");
     } else {
