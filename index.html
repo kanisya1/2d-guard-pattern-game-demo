@@ -41,13 +41,19 @@
       </div>
 
       <div class="hud-actions">
+        <button type="button" class="hud-btn" id="btnMenu" aria-label="Open main menu" title="Main Menu (Esc)">
+          MENU
+        </button>
         <button type="button" class="hud-btn" id="btnPause" aria-label="Pause or resume game" title="Pause (P)">
           PAUSE
         </button>
         <button type="button" class="hud-btn" id="btnRestart" aria-label="Restart current sector" title="Restart (R)">
           RESET
         </button>
-        <button type="button" class="hud-btn" id="btnAudio" aria-pressed="true" aria-label="Toggle sound effects" title="Toggle Audio (M)">
+        <button type="button" class="hud-btn" id="btnMusic" aria-pressed="true" aria-label="Toggle background music" title="Toggle Music (B)">
+          BGM: ON
+        </button>
+        <button type="button" class="hud-btn" id="btnAudio" aria-pressed="true" aria-label="Toggle sound effects" title="Toggle SFX (M)">
           SFX: ON
         </button>
       </div>
@@ -55,7 +61,7 @@
 
     <!-- Main Playfield Stage -->
     <main class="stage-area">
-      <div class="canvas-frame">
+      <div class="canvas-frame" id="canvasFrame">
         <canvas
           id="gameCanvas"
           width="960"
@@ -63,8 +69,188 @@
           aria-label="Guard Pattern Stealth G0329 Game Canvas"
         ></canvas>
 
-        <!-- Interactive State Overlay -->
-        <section class="stage-overlay" id="gameOverlay" aria-live="polite">
+        <!-- Phase 2: Dedicated Interactive Main Menu Overlay -->
+        <section class="main-menu-overlay" id="mainMenuOverlay" aria-label="Main Menu">
+          <div class="menu-backdrop-grid" aria-hidden="true"></div>
+
+          <div class="menu-shell">
+            <!-- Top Bar inside Menu -->
+            <div class="menu-topbar">
+              <div class="menu-badge">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span>SYS.G0329 // ACTIVE</span>
+              </div>
+              <div class="menu-audio-strip">
+                <button type="button" class="menu-mini-btn" id="btnMenuMusic" aria-pressed="true">
+                  MUSIC: ON
+                </button>
+                <label class="menu-vol-wrap" for="menuMusicVolume">
+                  <span class="menu-vol-label">VOL</span>
+                  <input
+                    type="range"
+                    id="menuMusicVolume"
+                    class="stealth-range"
+                    min="0"
+                    max="100"
+                    value="55"
+                    aria-label="Background music volume"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <!-- View 1: Main Menu Home -->
+            <div class="menu-view menu-home" id="menuViewHome">
+              <div class="menu-hero">
+                <div class="operative-stage">
+                  <canvas
+                    id="menuCharacterCanvas"
+                    width="220"
+                    height="220"
+                    aria-label="Animated stealth operative preview"
+                  ></canvas>
+                  <div class="operative-tag">OPERATIVE // G0329</div>
+                </div>
+                <div class="menu-title-block">
+                  <p class="menu-eyebrow">TACTICAL INFILTRATION PROTOCOL</p>
+                  <h2 class="menu-title">
+                    GUARD PATTERN
+                    <span class="menu-subtitle">STEALTH G0329</span>
+                  </h2>
+                  <p class="menu-desc">
+                    Evade sweeping security cones, read patrol rhythms, secure encrypted cores, and extract unseen.
+                  </p>
+                  <div class="menu-record-pill">
+                    <span>BEST SCORE:</span>
+                    <strong id="menuHighScore">0000</strong>
+                  </div>
+                </div>
+              </div>
+
+              <nav class="menu-nav" aria-label="Primary menu actions">
+                <button type="button" class="menu-btn menu-btn-primary" id="btnMenuPlay">
+                  <span class="menu-btn-index">01</span>
+                  <span class="menu-btn-label">PLAY MISSION</span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#9654;</span>
+                </button>
+                <button type="button" class="menu-btn" id="btnMenuLevels">
+                  <span class="menu-btn-index">02</span>
+                  <span class="menu-btn-label">LEVEL SELECTION</span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#9656;</span>
+                </button>
+                <button type="button" class="menu-btn" id="btnMenuSettings">
+                  <span class="menu-btn-index">03</span>
+                  <span class="menu-btn-label">SETTINGS</span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#9656;</span>
+                </button>
+                <button type="button" class="menu-btn menu-btn-danger" id="btnMenuExit">
+                  <span class="menu-btn-index">04</span>
+                  <span class="menu-btn-label">EXIT</span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#215;</span>
+                </button>
+              </nav>
+            </div>
+
+            <!-- View 2: Level Selection -->
+            <div class="menu-view menu-subview" id="menuViewLevels" hidden>
+              <div class="subview-header">
+                <div>
+                  <p class="menu-eyebrow">DEPLOYMENT ZONES</p>
+                  <h3 class="subview-title">LEVEL SELECTION</h3>
+                </div>
+                <button type="button" class="menu-back-btn" id="btnLevelsBack">&#8592; BACK</button>
+              </div>
+              <div class="level-grid" id="levelSelectGrid"></div>
+            </div>
+
+            <!-- View 3: Settings -->
+            <div class="menu-view menu-subview" id="menuViewSettings" hidden>
+              <div class="subview-header">
+                <div>
+                  <p class="menu-eyebrow">SYSTEM CONFIGURATION</p>
+                  <h3 class="subview-title">SETTINGS</h3>
+                </div>
+                <button type="button" class="menu-back-btn" id="btnSettingsBack">&#8592; BACK</button>
+              </div>
+
+              <div class="settings-list">
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Background Music</span>
+                    <span class="setting-hint">Synthesized dark stealth ambient score</span>
+                  </div>
+                  <button type="button" class="toggle-btn" id="settingMusicToggle" aria-pressed="true">ON</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Music Volume</span>
+                    <span class="setting-hint">Adjust ambient soundtrack level</span>
+                  </div>
+                  <div class="setting-control-inline">
+                    <input
+                      type="range"
+                      id="settingMusicVolume"
+                      class="stealth-range"
+                      min="0"
+                      max="100"
+                      value="55"
+                      aria-label="Settings music volume"
+                    />
+                    <span class="setting-val" id="settingMusicVolumeVal">55%</span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Sound Effects (SFX)</span>
+                    <span class="setting-hint">Pickups, caution chimes, alerts, UI clicks</span>
+                  </div>
+                  <button type="button" class="toggle-btn" id="settingSfxToggle" aria-pressed="true">ON</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Guard Patrol Paths</span>
+                    <span class="setting-hint">Show dashed waypoint routes on radar</span>
+                  </div>
+                  <button type="button" class="toggle-btn" id="settingPatrolToggle" aria-pressed="true">VISIBLE</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">On-Screen Touch Pad</span>
+                    <span class="setting-hint">Auto-detect mobile or force display</span>
+                  </div>
+                  <button type="button" class="toggle-btn" id="settingTouchMode">AUTO</button>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Saved Mission Data</span>
+                    <span class="setting-hint">Clear high score and sector records</span>
+                  </div>
+                  <button type="button" class="toggle-btn toggle-btn-danger" id="settingResetData">RESET DATA</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- View 4: Exit Standby -->
+            <div class="menu-view menu-subview menu-exit-view" id="menuViewExit" hidden>
+              <p class="menu-eyebrow">UPLINK DISCONNECTED // STANDBY</p>
+              <h3 class="subview-title">SESSION TERMINATED</h3>
+              <p class="menu-desc">
+                All tactical systems are offline and audio channels muted. You may close this browser tab or re-establish the mission uplink below.
+              </p>
+              <div class="overlay-actions">
+                <button type="button" class="primary-btn" id="btnExitReconnect">RECONNECT TO MENU</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Gameplay State Overlay (Paused / Caught / Clear / Victory) -->
+        <section class="stage-overlay" id="gameOverlay" aria-live="polite" hidden>
           <div class="overlay-card">
             <p class="overlay-eyebrow" id="overlayEyebrow">OPERATION G0329 // BRIEFING</p>
             <h2 class="overlay-title" id="overlayTitle">GUARD PATTERN: STEALTH</h2>
@@ -88,6 +274,7 @@
             <div class="overlay-actions">
               <button type="button" class="primary-btn" id="btnPrimaryAction">DEPLOY OPERATIVE</button>
               <button type="button" class="secondary-btn" id="btnSecondaryAction" hidden>RESTART SECTOR</button>
+              <button type="button" class="secondary-btn" id="btnOverlayMenu" hidden>MAIN MENU</button>
             </div>
           </div>
         </section>
@@ -120,7 +307,9 @@
       <span><kbd>Shift</kbd> Sneak</span>
       <span><kbd>P</kbd> / <kbd>Space</kbd> Pause</span>
       <span><kbd>R</kbd> Restart</span>
-      <span><kbd>M</kbd> Audio</span>
+      <span><kbd>B</kbd> Music</span>
+      <span><kbd>M</kbd> SFX</span>
+      <span><kbd>Esc</kbd> Menu</span>
     </footer>
   </div>
 

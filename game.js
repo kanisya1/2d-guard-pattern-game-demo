@@ -23,6 +23,8 @@ const GAME_CONFIG = Object.freeze({
   WALL_THICKNESS: 16,
   GRID_SIZE: 40,
   HIGH_SCORE_KEY: "guard_pattern_g0329_high_score",
+  SETTINGS_KEY: "guard_pattern_g0329_settings",
+  CLEARED_SECTORS_KEY: "guard_pattern_g0329_cleared_sectors",
   MAX_DT: 0.05
 });
 
@@ -71,30 +73,200 @@ class AssetManager {
 }
 
 /**
- * Synthesizes subtle tactical feedback using the Web Audio API.
+ * Manages persisted user settings (music, SFX, patrol visibility, touch controls).
+ */
+class SettingsSystem {
+  constructor() {
+    this.defaults = {
+      musicEnabled: true,
+      musicVolume: 0.55,
+      sfxEnabled: true,
+      showPatrolPaths: true,
+      touchMode: "auto"
+    };
+    this.data = this.load();
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.SETTINGS_KEY);
+      if (!raw) return { ...this.defaults };
+      const parsed = JSON.parse(raw);
+      return {
+        musicEnabled: typeof parsed.musicEnabled === "boolean" ? parsed.musicEnabled : this.defaults.musicEnabled,
+        musicVolume: typeof parsed.musicVolume === "number" ? Math.max(0, Math.min(1, parsed.musicVolume)) : this.defaults.musicVolume,
+        sfxEnabled: typeof parsed.sfxEnabled === "boolean" ? parsed.sfxEnabled : this.defaults.sfxEnabled,
+        showPatrolPaths: typeof parsed.showPatrolPaths === "boolean" ? parsed.showPatrolPaths : this.defaults.showPatrolPaths,
+        touchMode: ["auto", "on", "off"].includes(parsed.touchMode) ? parsed.touchMode : this.defaults.touchMode
+      };
+    } catch {
+      return { ...this.defaults };
+    }
+  }
+
+  save() {
+    try {
+      localStorage.setItem(GAME_CONFIG.SETTINGS_KEY, JSON.stringify(this.data));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+}
+
+/**
+ * Synthesizes subtle tactical feedback and ambient stealth music via Web Audio API.
  */
 class AudioSystem {
-  constructor() {
-    this.enabled = true;
+  constructor(settings) {
+    this.settings = settings;
+    this.enabled = settings ? settings.data.sfxEnabled : true;
+    this.musicEnabled = settings ? settings.data.musicEnabled : true;
+    this.musicVolume = settings ? settings.data.musicVolume : 0.55;
     this.ctx = null;
+    this.musicGain = null;
+    this.musicTimer = null;
+    this.musicStep = 0;
   }
 
   unlock() {
-    if (!this.enabled) return;
+    if (!this.enabled && !this.musicEnabled) return;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = this.musicEnabled ? this.musicVolume * 0.22 : 0;
+        this.musicGain.connect(this.ctx.destination);
       }
     }
     if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (this.musicEnabled) this.startMusic();
+      }).catch(() => {});
+    } else if (this.ctx && this.ctx.state === "running" && this.musicEnabled) {
+      this.startMusic();
     }
   }
 
   toggle() {
     this.enabled = !this.enabled;
+    if (this.settings) {
+      this.settings.data.sfxEnabled = this.enabled;
+      this.settings.save();
+    }
     return this.enabled;
+  }
+
+  setSfxEnabled(val) {
+    this.enabled = Boolean(val);
+    if (this.settings) {
+      this.settings.data.sfxEnabled = this.enabled;
+      this.settings.save();
+    }
+  }
+
+  setMusicEnabled(val) {
+    this.musicEnabled = Boolean(val);
+    if (this.settings) {
+      this.settings.data.musicEnabled = this.musicEnabled;
+      this.settings.save();
+    }
+    if (this.musicEnabled) {
+      this.unlock();
+      this.startMusic();
+    } else {
+      this.stopMusic();
+    }
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(
+        this.musicEnabled ? this.musicVolume * 0.22 : 0,
+        this.ctx.currentTime,
+        0.05
+      );
+    }
+    return this.musicEnabled;
+  }
+
+  toggleMusic() {
+    return this.setMusicEnabled(!this.musicEnabled);
+  }
+
+  setMusicVolume(vol) {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    if (this.settings) {
+      this.settings.data.musicVolume = this.musicVolume;
+      this.settings.save();
+    }
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(
+        this.musicEnabled ? this.musicVolume * 0.22 : 0,
+        this.ctx.currentTime,
+        0.04
+      );
+    }
+  }
+
+  startMusic() {
+    if (!this.musicEnabled || !this.ctx || this.musicTimer !== null) return;
+    const bassNotes = [73.42, 73.42, 87.31, 82.41, 73.42, 73.42, 98.0, 92.5];
+    const arpNotes = [293.66, 349.23, 440.0, 349.23, 293.66, 329.63, 392.0, 440.0];
+
+    const triggerStep = () => {
+      if (!this.musicEnabled || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const step = this.musicStep % bassNotes.length;
+      this.musicStep += 1;
+
+      // Low stealth sub-pulse
+      const bassOsc = this.ctx.createOscillator();
+      const bassFilter = this.ctx.createBiquadFilter();
+      const bassEnv = this.ctx.createGain();
+      bassOsc.type = "triangle";
+      bassOsc.frequency.setValueAtTime(bassNotes[step], now);
+      bassFilter.type = "lowpass";
+      bassFilter.frequency.setValueAtTime(240, now);
+
+      bassEnv.gain.setValueAtTime(0.001, now);
+      bassEnv.gain.linearRampToValueAtTime(0.32, now + 0.04);
+      bassEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+
+      bassOsc.connect(bassFilter);
+      bassFilter.connect(bassEnv);
+      bassEnv.connect(this.musicGain);
+      bassOsc.start(now);
+      bassOsc.stop(now + 0.44);
+
+      // Subtle tactical synth ping on alternating steps
+      if (step % 2 === 0) {
+        const arpOsc = this.ctx.createOscillator();
+        const arpFilter = this.ctx.createBiquadFilter();
+        const arpEnv = this.ctx.createGain();
+        arpOsc.type = "sine";
+        arpOsc.frequency.setValueAtTime(arpNotes[step], now);
+        arpFilter.type = "lowpass";
+        arpFilter.frequency.setValueAtTime(900, now);
+
+        arpEnv.gain.setValueAtTime(0.001, now);
+        arpEnv.gain.linearRampToValueAtTime(0.14, now + 0.03);
+        arpEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+        arpOsc.connect(arpFilter);
+        arpFilter.connect(arpEnv);
+        arpEnv.connect(this.musicGain);
+        arpOsc.start(now);
+        arpOsc.stop(now + 0.38);
+      }
+    };
+
+    triggerStep();
+    this.musicTimer = setInterval(triggerStep, 460);
+  }
+
+  stopMusic() {
+    if (this.musicTimer !== null) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
   }
 
   playTone(frequency, duration, type = "sine", volume = 0.06, slideTo = null) {
@@ -118,6 +290,14 @@ class AudioSystem {
     osc.stop(now + duration);
   }
 
+  playMenuMove() {
+    this.playTone(460, 0.045, "sine", 0.025, 520);
+  }
+
+  playMenuClick() {
+    this.playTone(540, 0.075, "triangle", 0.05, 760);
+  }
+
   playPickup() {
     this.playTone(580, 0.11, "triangle", 0.07, 880);
   }
@@ -133,6 +313,108 @@ class AudioSystem {
   playClear() {
     this.playTone(520, 0.12, "triangle", 0.07, 780);
     setTimeout(() => this.playTone(780, 0.18, "triangle", 0.07, 1040), 110);
+  }
+}
+
+/**
+ * Renders the animated stealth operative preview inside the Main Menu hero panel.
+ */
+class MenuCharacterPreview {
+  constructor(canvas, assets) {
+    this.canvas = canvas;
+    this.ctx = canvas ? canvas.getContext("2d") : null;
+    this.assets = assets;
+    this.time = 0;
+  }
+
+  updateAndRender(dt) {
+    if (!this.ctx || !this.canvas) return;
+    this.time += dt;
+
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const ctx = this.ctx;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Tactical radar concentric rings
+    ctx.save();
+    for (let r = 34; r <= 88; r += 26) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Crosshairs
+    ctx.beginPath();
+    ctx.moveTo(cx - 94, cy);
+    ctx.lineTo(cx + 94, cy);
+    ctx.moveTo(cx, cy - 94);
+    ctx.lineTo(cx, cy + 94);
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.1)";
+    ctx.stroke();
+
+    // Sweeping stealth scanner arc
+    const sweepAngle = this.time * 1.35;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 88, sweepAngle, sweepAngle + 0.55);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(16, 185, 129, 0.12)";
+    ctx.fill();
+
+    // Expanding acoustic stealth pulse
+    const ripple = (this.time * 0.7) % 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24 + ripple * 56, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(16, 185, 129, ${(1 - ripple) * 0.42})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Animated breathing + patrol look sweep for the operative character
+    const bobY = Math.sin(this.time * 2.6) * 3.5;
+    const lookAngle = Math.sin(this.time * 1.1) * 0.55 - Math.PI / 6;
+
+    ctx.translate(cx, cy + bobY);
+    ctx.rotate(lookAngle);
+
+    // Subtle operative tactical flashlight/visor cone
+    const coneGrad = ctx.createRadialGradient(8, 0, 4, 8, 0, 62);
+    coneGrad.addColorStop(0, "rgba(34, 211, 238, 0.24)");
+    coneGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 62, -0.34, 0.34);
+    ctx.closePath();
+    ctx.fillStyle = coneGrad;
+    ctx.fill();
+
+    const sprite = this.assets.get("player");
+    if (sprite) {
+      const size = 62;
+      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fillStyle = "#0b1f2c";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#22d3ee";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(10, -5, 3, 0, Math.PI * 2);
+      ctx.arc(10, 5, 3, 0, Math.PI * 2);
+      ctx.fillStyle = "#10b981";
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 }
 
@@ -964,6 +1246,7 @@ class ScoreSystem {
   constructor() {
     this.score = 0;
     this.highScore = this.loadHighScore();
+    this.clearedSectors = this.loadClearedSectors();
     this.wasDetectedThisSector = false;
   }
 
@@ -973,6 +1256,40 @@ class ScoreSystem {
       return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
     } catch {
       return 0;
+    }
+  }
+
+  loadClearedSectors() {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.CLEARED_SECTORS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  markSectorCleared(sectorId) {
+    if (!this.clearedSectors.includes(sectorId)) {
+      this.clearedSectors.push(sectorId);
+      try {
+        localStorage.setItem(GAME_CONFIG.CLEARED_SECTORS_KEY, JSON.stringify(this.clearedSectors));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  resetAllProgress() {
+    this.score = 0;
+    this.highScore = 0;
+    this.clearedSectors = [];
+    this.wasDetectedThisSector = false;
+    try {
+      localStorage.removeItem(GAME_CONFIG.HIGH_SCORE_KEY);
+      localStorage.removeItem(GAME_CONFIG.CLEARED_SECTORS_KEY);
+    } catch {
+      // Ignore storage errors
     }
   }
 
@@ -1001,11 +1318,14 @@ class ScoreSystem {
     this.saveHighScore();
   }
 
-  awardSectorClear(elapsedSeconds, parTime) {
+  awardSectorClear(elapsedSeconds, parTime, sectorId = null) {
     const timeDiff = Math.max(0, Math.round(parTime - elapsedSeconds));
     const timeBonus = timeDiff * 15;
     const stealthBonus = this.wasDetectedThisSector ? 0 : 300;
     this.score += 500 + timeBonus + stealthBonus;
+    if (sectorId !== null) {
+      this.markSectorCleared(sectorId);
+    }
     this.saveHighScore();
     return { timeBonus, stealthBonus };
   }
@@ -1056,6 +1376,8 @@ class TimerSystem {
  */
 class GameEngine {
   constructor() {
+    this.appShell = document.querySelector(".app-shell");
+    this.canvasFrame = document.getElementById("canvasFrame");
     this.canvas = document.getElementById("gameCanvas");
     this.ctx = this.canvas.getContext("2d");
 
@@ -1065,9 +1387,35 @@ class GameEngine {
       hudScore: document.getElementById("hudScore"),
       hudTimer: document.getElementById("hudTimer"),
       hudStatus: document.getElementById("hudStatus"),
+      btnMenu: document.getElementById("btnMenu"),
       btnPause: document.getElementById("btnPause"),
       btnRestart: document.getElementById("btnRestart"),
+      btnMusic: document.getElementById("btnMusic"),
       btnAudio: document.getElementById("btnAudio"),
+      mainMenuOverlay: document.getElementById("mainMenuOverlay"),
+      menuCharacterCanvas: document.getElementById("menuCharacterCanvas"),
+      menuHighScore: document.getElementById("menuHighScore"),
+      menuViewHome: document.getElementById("menuViewHome"),
+      menuViewLevels: document.getElementById("menuViewLevels"),
+      menuViewSettings: document.getElementById("menuViewSettings"),
+      menuViewExit: document.getElementById("menuViewExit"),
+      btnMenuMusic: document.getElementById("btnMenuMusic"),
+      menuMusicVolume: document.getElementById("menuMusicVolume"),
+      btnMenuPlay: document.getElementById("btnMenuPlay"),
+      btnMenuLevels: document.getElementById("btnMenuLevels"),
+      btnMenuSettings: document.getElementById("btnMenuSettings"),
+      btnMenuExit: document.getElementById("btnMenuExit"),
+      btnLevelsBack: document.getElementById("btnLevelsBack"),
+      levelSelectGrid: document.getElementById("levelSelectGrid"),
+      btnSettingsBack: document.getElementById("btnSettingsBack"),
+      settingMusicToggle: document.getElementById("settingMusicToggle"),
+      settingMusicVolume: document.getElementById("settingMusicVolume"),
+      settingMusicVolumeVal: document.getElementById("settingMusicVolumeVal"),
+      settingSfxToggle: document.getElementById("settingSfxToggle"),
+      settingPatrolToggle: document.getElementById("settingPatrolToggle"),
+      settingTouchMode: document.getElementById("settingTouchMode"),
+      settingResetData: document.getElementById("settingResetData"),
+      btnExitReconnect: document.getElementById("btnExitReconnect"),
       overlay: document.getElementById("gameOverlay"),
       overlayEyebrow: document.getElementById("overlayEyebrow"),
       overlayTitle: document.getElementById("overlayTitle"),
@@ -1078,24 +1426,29 @@ class GameEngine {
       overlayBest: document.getElementById("overlayBest"),
       btnPrimaryAction: document.getElementById("btnPrimaryAction"),
       btnSecondaryAction: document.getElementById("btnSecondaryAction"),
+      btnOverlayMenu: document.getElementById("btnOverlayMenu"),
       touchControls: document.getElementById("touchControls"),
       btnTouchSneak: document.getElementById("btnTouchSneak"),
       btnTouchPause: document.getElementById("btnTouchPause")
     };
 
+    this.settings = new SettingsSystem();
     this.assets = new AssetManager();
-    this.audio = new AudioSystem();
+    this.audio = new AudioSystem(this.settings);
     this.input = new InputSystem();
     this.levels = new LevelSystem(LEVEL_DEFINITIONS);
     this.scoreSystem = new ScoreSystem();
     this.timer = new TimerSystem();
+    this.menuPreview = new MenuCharacterPreview(this.dom.menuCharacterCanvas, this.assets);
 
     const firstLevel = this.levels.loadLevel(0);
     this.player = new Player(firstLevel.playerSpawn);
 
     this.state = GAME_STATES.MENU;
+    this.menuView = "home";
     this.lastFrameTime = 0;
     this.cautionToneCooldown = 0;
+    this.confirmResetArmed = false;
   }
 
   init() {
@@ -1110,9 +1463,10 @@ class GameEngine {
 
     this.input.bind(this.dom.touchControls, this.dom.btnTouchSneak);
     this.bindUIEvents();
+    this.applySettingsToUI();
+    this.renderLevelSelectCards();
 
-    this.syncHUD();
-    this.showOverlay(GAME_STATES.MENU);
+    this.openMainMenu("home");
     requestAnimationFrame((ts) => this.loop(ts));
   }
 
@@ -1124,29 +1478,280 @@ class GameEngine {
   }
 
   bindUIEvents() {
-    this.dom.btnPrimaryAction.addEventListener("click", () => this.handlePrimaryAction());
-    this.dom.btnSecondaryAction.addEventListener("click", () => this.restartSector());
+    // First user pointer gesture unlocks Web Audio and starts BGM if enabled
+    const unlockOnce = () => {
+      this.audio.unlock();
+      window.removeEventListener("pointerdown", unlockOnce);
+    };
+    window.addEventListener("pointerdown", unlockOnce, { passive: true });
+
+    // HUD buttons
+    this.dom.btnMenu.addEventListener("click", () => {
+      this.audio.unlock();
+      this.audio.playMenuClick();
+      this.openMainMenu("home");
+    });
     this.dom.btnPause.addEventListener("click", () => this.togglePause());
     this.dom.btnTouchPause.addEventListener("click", () => this.togglePause());
     this.dom.btnRestart.addEventListener("click", () => this.restartSector());
+    this.dom.btnMusic.addEventListener("click", () => this.toggleMusic());
     this.dom.btnAudio.addEventListener("click", () => this.toggleAudio());
 
+    // Gameplay overlay buttons
+    this.dom.btnPrimaryAction.addEventListener("click", () => this.handlePrimaryAction());
+    this.dom.btnSecondaryAction.addEventListener("click", () => this.restartSector());
+    this.dom.btnOverlayMenu.addEventListener("click", () => {
+      this.audio.playMenuClick();
+      this.openMainMenu("home");
+    });
+
+    // Main Menu buttons & hover feedback
+    const menuButtons = [
+      this.dom.btnMenuPlay,
+      this.dom.btnMenuLevels,
+      this.dom.btnMenuSettings,
+      this.dom.btnMenuExit
+    ];
+    for (const btn of menuButtons) {
+      btn.addEventListener("mouseenter", () => this.audio.playMenuMove());
+    }
+
+    this.dom.btnMenuPlay.addEventListener("click", () => {
+      this.audio.unlock();
+      this.audio.playMenuClick();
+      this.startNewCampaign();
+    });
+
+    this.dom.btnMenuLevels.addEventListener("click", () => {
+      this.audio.unlock();
+      this.audio.playMenuClick();
+      this.renderLevelSelectCards();
+      this.setMenuView("levels");
+    });
+
+    this.dom.btnMenuSettings.addEventListener("click", () => {
+      this.audio.unlock();
+      this.audio.playMenuClick();
+      this.confirmResetArmed = false;
+      this.applySettingsToUI();
+      this.setMenuView("settings");
+    });
+
+    this.dom.btnMenuExit.addEventListener("click", () => {
+      this.audio.playMenuClick();
+      this.exitGameSession();
+    });
+
+    this.dom.btnLevelsBack.addEventListener("click", () => {
+      this.audio.playMenuClick();
+      this.setMenuView("home");
+    });
+
+    this.dom.btnSettingsBack.addEventListener("click", () => {
+      this.audio.playMenuClick();
+      this.confirmResetArmed = false;
+      this.setMenuView("home");
+    });
+
+    this.dom.btnExitReconnect.addEventListener("click", () => {
+      this.audio.unlock();
+      if (this.settings.data.musicEnabled) {
+        this.audio.setMusicEnabled(true);
+      }
+      this.audio.playMenuClick();
+      this.applySettingsToUI();
+      this.setMenuView("home");
+    });
+
+    // Music & Settings controls
+    this.dom.btnMenuMusic.addEventListener("click", () => this.toggleMusic());
+    this.dom.settingMusicToggle.addEventListener("click", () => this.toggleMusic());
+
+    const handleVolumeInput = (e) => {
+      this.audio.unlock();
+      const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+      this.audio.setMusicVolume(pct / 100);
+      this.applySettingsToUI();
+    };
+    this.dom.menuMusicVolume.addEventListener("input", handleVolumeInput);
+    this.dom.settingMusicVolume.addEventListener("input", handleVolumeInput);
+
+    this.dom.settingSfxToggle.addEventListener("click", () => {
+      this.toggleAudio();
+      this.audio.playMenuClick();
+    });
+
+    this.dom.settingPatrolToggle.addEventListener("click", () => {
+      this.audio.unlock();
+      this.settings.data.showPatrolPaths = !this.settings.data.showPatrolPaths;
+      this.settings.save();
+      this.audio.playMenuClick();
+      this.applySettingsToUI();
+    });
+
+    this.dom.settingTouchMode.addEventListener("click", () => {
+      this.audio.unlock();
+      const order = ["auto", "on", "off"];
+      const next = order[(order.indexOf(this.settings.data.touchMode) + 1) % order.length];
+      this.settings.data.touchMode = next;
+      this.settings.save();
+      this.audio.playMenuClick();
+      this.applySettingsToUI();
+    });
+
+    this.dom.settingResetData.addEventListener("click", () => {
+      this.audio.unlock();
+      if (!this.confirmResetArmed) {
+        this.confirmResetArmed = true;
+        this.dom.settingResetData.textContent = "CONFIRM RESET";
+        this.audio.playCaution();
+        return;
+      }
+      this.confirmResetArmed = false;
+      this.scoreSystem.resetAllProgress();
+      this.renderLevelSelectCards();
+      this.applySettingsToUI();
+      this.syncHUD();
+      this.audio.playMenuClick();
+    });
+
+    // Keyboard shortcuts
     this.input.on("keydown", (code) => {
       this.audio.unlock();
-      if (code === "KeyP" || code === "Space") {
+      if (code === "Escape") {
+        if (this.state === GAME_STATES.MENU && this.menuView !== "home" && this.menuView !== "exit") {
+          this.setMenuView("home");
+        } else if (this.state !== GAME_STATES.MENU) {
+          this.openMainMenu("home");
+        }
+      } else if (code === "KeyP" || code === "Space") {
         if (this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.PAUSED) {
           this.togglePause();
-        } else if (this.state !== GAME_STATES.PLAYING) {
+        } else if (this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.MENU) {
           this.handlePrimaryAction();
         }
-      } else if (code === "Enter" && this.state !== GAME_STATES.PLAYING) {
+      } else if (code === "Enter" && this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.MENU) {
         this.handlePrimaryAction();
-      } else if (code === "KeyR") {
+      } else if (code === "KeyR" && this.state !== GAME_STATES.MENU) {
         this.restartSector();
       } else if (code === "KeyM") {
         this.toggleAudio();
+      } else if (code === "KeyB") {
+        this.toggleMusic();
       }
     });
+  }
+
+  applySettingsToUI() {
+    const s = this.settings.data;
+    const volPct = Math.round(s.musicVolume * 100);
+
+    // Music controls
+    this.dom.btnMusic.textContent = s.musicEnabled ? "BGM: ON" : "BGM: OFF";
+    this.dom.btnMusic.setAttribute("aria-pressed", String(s.musicEnabled));
+    this.dom.btnMenuMusic.textContent = s.musicEnabled ? "MUSIC: ON" : "MUSIC: OFF";
+    this.dom.btnMenuMusic.setAttribute("aria-pressed", String(s.musicEnabled));
+    this.dom.settingMusicToggle.textContent = s.musicEnabled ? "ON" : "OFF";
+    this.dom.settingMusicToggle.setAttribute("aria-pressed", String(s.musicEnabled));
+
+    this.dom.menuMusicVolume.value = String(volPct);
+    this.dom.settingMusicVolume.value = String(volPct);
+    this.dom.settingMusicVolumeVal.textContent = `${volPct}%`;
+
+    // SFX controls
+    this.dom.btnAudio.textContent = s.sfxEnabled ? "SFX: ON" : "SFX: OFF";
+    this.dom.btnAudio.setAttribute("aria-pressed", String(s.sfxEnabled));
+    this.dom.settingSfxToggle.textContent = s.sfxEnabled ? "ON" : "OFF";
+    this.dom.settingSfxToggle.setAttribute("aria-pressed", String(s.sfxEnabled));
+
+    // Patrol path visibility
+    this.dom.settingPatrolToggle.textContent = s.showPatrolPaths ? "VISIBLE" : "HIDDEN";
+    this.dom.settingPatrolToggle.setAttribute("aria-pressed", String(s.showPatrolPaths));
+
+    // Touch controls mode
+    this.appShell.classList.remove("touch-force-on", "touch-force-off");
+    if (s.touchMode === "on") {
+      this.appShell.classList.add("touch-force-on");
+      this.dom.settingTouchMode.textContent = "ALWAYS ON";
+    } else if (s.touchMode === "off") {
+      this.appShell.classList.add("touch-force-off");
+      this.dom.settingTouchMode.textContent = "OFF";
+    } else {
+      this.dom.settingTouchMode.textContent = "AUTO";
+    }
+
+    if (!this.confirmResetArmed) {
+      this.dom.settingResetData.textContent = "RESET DATA";
+    }
+    this.dom.menuHighScore.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
+  }
+
+  renderLevelSelectCards() {
+    const grid = this.dom.levelSelectGrid;
+    if (!grid) return;
+    grid.innerHTML = "";
+
+    this.levels.definitions.forEach((def, idx) => {
+      const cleared = this.scoreSystem.clearedSectors.includes(def.id);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "level-card";
+      card.innerHTML = `
+        <div class="level-card-top">
+          <span>${def.code}</span>
+          <span class="level-status-tag">${cleared ? "CLEARED" : "READY"}</span>
+        </div>
+        <div class="level-card-title">${def.name}</div>
+        <div class="level-card-meta">
+          <span>INTEL: ${def.objectives.length}</span>
+          <span>GUARDS: ${def.guards.length}</span>
+          <span>PAR: ${def.parTime}s</span>
+        </div>
+      `;
+      card.addEventListener("mouseenter", () => this.audio.playMenuMove());
+      card.addEventListener("click", () => {
+        this.audio.unlock();
+        this.audio.playMenuClick();
+        this.startSectorAt(idx);
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  setMenuView(viewName) {
+    this.menuView = viewName;
+    this.dom.menuViewHome.hidden = viewName !== "home";
+    this.dom.menuViewLevels.hidden = viewName !== "levels";
+    this.dom.menuViewSettings.hidden = viewName !== "settings";
+    this.dom.menuViewExit.hidden = viewName !== "exit";
+  }
+
+  openMainMenu(view = "home") {
+    this.state = GAME_STATES.MENU;
+    this.timer.pause();
+    this.hideOverlay();
+    this.dom.mainMenuOverlay.hidden = false;
+    this.canvasFrame.classList.add("menu-open");
+    this.applySettingsToUI();
+    this.setMenuView(view);
+    this.syncHUD();
+  }
+
+  closeMainMenu() {
+    this.dom.mainMenuOverlay.hidden = true;
+    this.canvasFrame.classList.remove("menu-open");
+  }
+
+  exitGameSession() {
+    this.timer.pause();
+    this.audio.stopMusic();
+    this.setMenuView("exit");
+    // Attempt closing if script-opened; browsers block this on normal tabs so the standby view remains active.
+    try {
+      window.close();
+    } catch {
+      // Standby view stays visible for clean return
+    }
   }
 
   handlePrimaryAction() {
@@ -1171,11 +1776,16 @@ class GameEngine {
   }
 
   startNewCampaign() {
+    this.startSectorAt(0);
+  }
+
+  startSectorAt(index) {
     this.scoreSystem.resetRun();
-    this.loadSector(0);
+    this.loadSector(index);
     this.state = GAME_STATES.PLAYING;
-    this.timer.start();
+    this.closeMainMenu();
     this.hideOverlay();
+    this.timer.start();
     this.syncHUD();
   }
 
@@ -1195,8 +1805,9 @@ class GameEngine {
     }
     this.loadSector(this.levels.currentIndex);
     this.state = GAME_STATES.PLAYING;
-    this.timer.start();
+    this.closeMainMenu();
     this.hideOverlay();
+    this.timer.start();
     this.syncHUD();
   }
 
@@ -1227,15 +1838,22 @@ class GameEngine {
     this.syncHUD();
   }
 
+  toggleMusic() {
+    this.audio.toggleMusic();
+    this.applySettingsToUI();
+  }
+
   toggleAudio() {
     const enabled = this.audio.toggle();
     if (enabled) this.audio.unlock();
-    this.dom.btnAudio.textContent = enabled ? "SFX: ON" : "SFX: OFF";
-    this.dom.btnAudio.setAttribute("aria-pressed", String(enabled));
+    this.applySettingsToUI();
   }
 
   update(dt) {
     this.levels.update(dt);
+    if (this.state === GAME_STATES.MENU && this.menuView === "home") {
+      this.menuPreview.updateAndRender(dt);
+    }
     if (this.state !== GAME_STATES.PLAYING) return;
 
     this.timer.update(dt);
@@ -1291,7 +1909,11 @@ class GameEngine {
       CollisionSystem.circleCenterInRect(this.player, this.levels.current.exitZone)
     ) {
       this.timer.pause();
-      this.scoreSystem.awardSectorClear(this.timer.elapsed, this.levels.current.parTime);
+      this.scoreSystem.awardSectorClear(
+        this.timer.elapsed,
+        this.levels.current.parTime,
+        this.levels.current.id
+      );
       this.audio.playClear();
 
       const isFinalSector = this.levels.currentIndex >= this.levels.totalLevels - 1;
@@ -1307,8 +1929,10 @@ class GameEngine {
     this.levels.renderFloor(ctx);
     this.levels.renderExitZone(ctx);
 
-    for (const guard of this.levels.guards) {
-      guard.renderPatrolPath(ctx);
+    if (this.settings.data.showPatrolPaths) {
+      for (const guard of this.levels.guards) {
+        guard.renderPatrolPath(ctx);
+      }
     }
     for (const guard of this.levels.guards) {
       guard.renderVisionCone(ctx);
@@ -1333,10 +1957,14 @@ class GameEngine {
     this.dom.hudTimer.textContent = this.timer.formatTime();
 
     this.dom.btnPause.textContent = this.state === GAME_STATES.PAUSED ? "RESUME" : "PAUSE";
+    this.dom.btnPause.disabled = this.state === GAME_STATES.MENU;
 
     const badge = this.dom.hudStatus;
     badge.className = "status-badge";
-    if (guardState === GUARD_STATES.ALERT || this.state === GAME_STATES.CAUGHT) {
+    if (this.state === GAME_STATES.MENU) {
+      badge.textContent = "STANDBY";
+      badge.classList.add("status-hidden");
+    } else if (guardState === GUARD_STATES.ALERT || this.state === GAME_STATES.CAUGHT) {
       badge.textContent = "ALERT";
       badge.classList.add("status-alert");
     } else if (guardState === GUARD_STATES.SUSPICIOUS) {
@@ -1353,19 +1981,14 @@ class GameEngine {
     d.overlay.hidden = false;
     d.overlayStats.hidden = true;
     d.btnSecondaryAction.hidden = true;
+    d.btnOverlayMenu.hidden = false;
 
     const sectorLabel = `${this.levels.current.code}: ${this.levels.current.name}`;
 
-    if (state === GAME_STATES.MENU) {
-      d.overlayEyebrow.textContent = "OPERATION G0329 // BRIEFING";
-      d.overlayTitle.textContent = "GUARD PATTERN: STEALTH";
-      d.overlayMessage.textContent =
-        "Infiltrate the facility, collect every encrypted intel core, and reach the extraction pad undetected.";
-      d.btnPrimaryAction.textContent = "DEPLOY OPERATIVE";
-    } else if (state === GAME_STATES.PAUSED) {
+    if (state === GAME_STATES.PAUSED) {
       d.overlayEyebrow.textContent = `${sectorLabel} // STANDBY`;
       d.overlayTitle.textContent = "MISSION PAUSED";
-      d.overlayMessage.textContent = "Resume infiltration or reset the current sector.";
+      d.overlayMessage.textContent = "Resume infiltration, reset the sector, or return to main menu.";
       d.btnPrimaryAction.textContent = "RESUME";
       d.btnSecondaryAction.hidden = false;
       d.btnSecondaryAction.textContent = "RESTART SECTOR";
