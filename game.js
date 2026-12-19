@@ -2256,12 +2256,13 @@ const LEVEL_DEFINITIONS = [
       { id: "laser-north", x: 718, y: 120, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 2.2, phaseOffset: 0, switchId: "sw-north", label: "LASER N1" },
       { id: "laser-center", x: 920, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.8, offDuration: 2.0, phaseOffset: 1.2, switchId: "sw-center", label: "LASER C2" },
       { id: "laser-south", x: 718, y: 488, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.4, offDuration: 2.3, phaseOffset: 0.6, switchId: "sw-south", label: "LASER S3" },
-      { id: "laser-east", x: 1050, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.2, offDuration: 2.4, phaseOffset: 2.0, label: "LASER E4" }
+      { id: "laser-east", x: 1050, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.2, offDuration: 2.4, phaseOffset: 2.0, switchId: "sw-east", label: "LASER E4" }
     ],
     switches: [
       { id: "sw-north", x: 618, y: 128, w: 26, h: 26, targetLaserId: "laser-north", activated: false, label: "LASER SW-N" },
       { id: "sw-center", x: 760, y: 300, w: 26, h: 26, targetLaserId: "laser-center", activated: false, label: "LASER SW-C" },
-      { id: "sw-south", x: 618, y: 580, w: 26, h: 26, targetLaserId: "laser-south", activated: false, label: "LASER SW-S" }
+      { id: "sw-south", x: 618, y: 580, w: 26, h: 26, targetLaserId: "laser-south", activated: false, label: "LASER SW-S" },
+      { id: "sw-east", x: 990, y: 300, w: 26, h: 26, targetLaserId: "laser-east", activated: false, label: "LASER SW-E" }
     ],
     guards: [
       {
@@ -2478,7 +2479,8 @@ class LevelSystem {
     }));
     this.switches = (def.switches || []).map((sw) => ({
       ...sw,
-      activated: Boolean(sw.activated)
+      activated: Boolean(sw.activated),
+      rewardClaimed: false
     }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
     this.rebuildColliders();
@@ -2538,12 +2540,23 @@ class LevelSystem {
       const cy = CollisionSystem.clamp(player.y, sw.y, sw.y + sw.h);
       const dist = Math.hypot(player.x - cx, player.y - cy);
       if (dist <= player.radius + 22) {
+        const linkedLaser = this.laserZones.find((lz) => lz.id === sw.targetLaserId);
+        const laserState = linkedLaser
+          ? linkedLaser.active
+            ? "ON"
+            : linkedLaser.warning
+              ? "WARN"
+              : "OFF"
+          : "OFF";
+        const bonusTag = !sw.activated && !sw.rewardClaimed ? " (+75)" : "";
         return {
           type: "switch",
           target: sw,
           x: sw.x + sw.w / 2,
           y: sw.y - 14,
-          label: sw.activated ? `ENABLE ${sw.label}` : `DISABLE ${sw.label}`
+          label: sw.activated
+            ? `RESET ${sw.label} // LASER: ${laserState}`
+            : `ACTIVATE ${sw.label} // LASER: ${laserState}${bonusTag}`
         };
       }
     }
@@ -3129,6 +3142,19 @@ class LevelSystem {
         ctx.fillRect(lz.x + lz.w * 0.5 - 5, lz.y + lz.h - 4, 10, 8);
       }
 
+      // Compact laser state badge (always visible: ON, WARN, SAFE, or OFF)
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = lz.active ? "#fda4af" : lz.warning ? "#fde047" : "#6ee7b7";
+      const statusText = lz.switchDisabled
+        ? `${lz.label}: OFF`
+        : lz.active
+          ? `${lz.label}: ON`
+          : lz.warning
+            ? `${lz.label}: WARN`
+            : `${lz.label}: SAFE`;
+      ctx.fillText(statusText, lz.x + lz.w * 0.5, lz.y - 8);
+
       if (!lz.active) {
         // Show warning preview beam before reactivation, or safe crossing indicator when inactive
         if (lz.warning) {
@@ -3181,6 +3207,22 @@ class LevelSystem {
     if (this.switches.length === 0) return;
     ctx.save();
     for (const sw of this.switches) {
+      const linkedLaser = this.laserZones.find((lz) => lz.id === sw.targetLaserId);
+
+      // Power conduit link line connecting switch to its controlled laser barrier
+      if (linkedLaser) {
+        ctx.beginPath();
+        ctx.moveTo(sw.x + sw.w * 0.5, sw.y + sw.h * 0.5);
+        ctx.lineTo(linkedLaser.x + linkedLaser.w * 0.5, linkedLaser.y + linkedLaser.h * 0.5);
+        ctx.strokeStyle = sw.activated
+          ? "rgba(16, 185, 129, 0.28)"
+          : "rgba(56, 189, 248, 0.24)";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([4, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
       ctx.fillRect(sw.x + 2, sw.y + 3, sw.w, sw.h);
 
@@ -3195,6 +3237,20 @@ class LevelSystem {
       ctx.arc(sw.x + sw.w * 0.5, sw.y + sw.h * 0.5, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = sw.activated ? "#34d399" : "#f43f5e";
       ctx.fill();
+
+      // Switch status & linked laser status label
+      const swText = sw.activated ? "SW:ON" : "SW:OFF";
+      const lzText = linkedLaser
+        ? linkedLaser.active
+          ? "LZ:ON"
+          : linkedLaser.warning
+            ? "LZ:WARN"
+            : "LZ:OFF"
+        : "";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = sw.activated ? "#6ee7b7" : "#7dd3fc";
+      ctx.fillText(lzText ? `${swText} | ${lzText}` : swText, sw.x + sw.w * 0.5, sw.y + sw.h + 11);
     }
     ctx.restore();
   }
@@ -4459,6 +4515,10 @@ class GameEngine {
       this.audio.playMenuClick();
     } else if (action.type === "switch") {
       const toggledLaser = this.levels.toggleSwitch(action.target);
+      if (action.target.activated && !action.target.rewardClaimed) {
+        action.target.rewardClaimed = true;
+        this.scoreSystem.addBonus(75);
+      }
       this.renderer.triggerPulse(
         action.target.x + action.target.w / 2,
         action.target.y + action.target.h / 2,
