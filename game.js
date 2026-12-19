@@ -2253,9 +2253,10 @@ const LEVEL_DEFINITIONS = [
       { id: "intel-6", x: 960, y: 600 }
     ],
     laserZones: [
-      { id: "laser-north", x: 718, y: 120, w: 18, h: 112, orientation: "vertical", active: true, switchId: "sw-north", label: "LASER N1" },
-      { id: "laser-center", x: 920, y: 294, w: 18, h: 132, orientation: "vertical", active: true, switchId: "sw-center", label: "LASER C2" },
-      { id: "laser-south", x: 718, y: 488, w: 18, h: 112, orientation: "vertical", active: true, switchId: "sw-south", label: "LASER S3" }
+      { id: "laser-north", x: 718, y: 120, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 2.2, phaseOffset: 0, switchId: "sw-north", label: "LASER N1" },
+      { id: "laser-center", x: 920, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.8, offDuration: 2.0, phaseOffset: 1.2, switchId: "sw-center", label: "LASER C2" },
+      { id: "laser-south", x: 718, y: 488, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.4, offDuration: 2.3, phaseOffset: 0.6, switchId: "sw-south", label: "LASER S3" },
+      { id: "laser-east", x: 1050, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.2, offDuration: 2.4, phaseOffset: 2.0, label: "LASER E4" }
     ],
     switches: [
       { id: "sw-north", x: 618, y: 128, w: 26, h: 26, targetLaserId: "laser-north", activated: false, label: "LASER SW-N" },
@@ -2423,7 +2424,11 @@ class LevelSystem {
     sw.activated = !sw.activated;
     const laser = this.laserZones.find((lz) => lz.id === sw.targetLaserId);
     if (laser) {
+      laser.switchDisabled = sw.activated;
       laser.active = !sw.activated;
+      if (laser.switchDisabled) {
+        laser.warning = false;
+      }
     }
     return laser || null;
   }
@@ -2466,7 +2471,10 @@ class LevelSystem {
     }));
     this.laserZones = (def.laserZones || []).map((lz) => ({
       ...lz,
-      active: lz.active !== false
+      active: lz.active !== false,
+      switchDisabled: false,
+      warning: false,
+      cycleTimer: lz.phaseOffset || 0
     }));
     this.switches = (def.switches || []).map((sw) => ({
       ...sw,
@@ -2623,6 +2631,19 @@ class LevelSystem {
       }
       if (moved) {
         this.rebuildColliders();
+      }
+    }
+    for (const lz of this.laserZones) {
+      if (lz.switchDisabled) {
+        lz.active = false;
+        lz.warning = false;
+        continue;
+      }
+      if (lz.onDuration > 0 && lz.offDuration > 0) {
+        const period = lz.onDuration + lz.offDuration;
+        lz.cycleTimer = (lz.cycleTimer + dt) % period;
+        lz.active = lz.cycleTimer < lz.onDuration;
+        lz.warning = !lz.active && lz.cycleTimer >= period - 0.6;
       }
     }
   }
@@ -3089,25 +3110,46 @@ class LevelSystem {
     ctx.save();
     for (const lz of this.laserZones) {
       const pulse = 0.55 + Math.sin(this.pulse * 2.2) * 0.25;
-      // Floor security strip
+      // Floor security strip (crimson active, amber warning, emerald safe/inactive)
       ctx.fillStyle = lz.active
-        ? `rgba(244, 63, 94, ${0.14 * pulse})`
-        : "rgba(16, 185, 129, 0.08)";
+        ? `rgba(244, 63, 94, ${0.18 * pulse})`
+        : lz.warning
+          ? `rgba(245, 158, 11, ${0.16 * pulse})`
+          : "rgba(16, 185, 129, 0.08)";
       ctx.fillRect(lz.x, lz.y, lz.w, lz.h);
 
       // Emitter nodes on both ends
-      ctx.fillStyle = lz.active ? "#f43f5e" : "#10b981";
+      const emitterColor = lz.active ? "#f43f5e" : lz.warning ? "#f59e0b" : "#10b981";
+      ctx.fillStyle = emitterColor;
       if (lz.orientation === "horizontal") {
-        ctx.fillRect(lz.x - 3, lz.y + lz.h * 0.5 - 4, 6, 8);
-        ctx.fillRect(lz.x + lz.w - 3, lz.y + lz.h * 0.5 - 4, 6, 8);
+        ctx.fillRect(lz.x - 4, lz.y + lz.h * 0.5 - 5, 8, 10);
+        ctx.fillRect(lz.x + lz.w - 4, lz.y + lz.h * 0.5 - 5, 8, 10);
       } else {
-        ctx.fillRect(lz.x + lz.w * 0.5 - 4, lz.y - 3, 8, 6);
-        ctx.fillRect(lz.x + lz.w * 0.5 - 4, lz.y + lz.h - 3, 8, 6);
+        ctx.fillRect(lz.x + lz.w * 0.5 - 5, lz.y - 4, 10, 8);
+        ctx.fillRect(lz.x + lz.w * 0.5 - 5, lz.y + lz.h - 4, 10, 8);
       }
 
-      if (!lz.active) continue;
+      if (!lz.active) {
+        // Show warning preview beam before reactivation, or safe crossing indicator when inactive
+        if (lz.warning) {
+          ctx.beginPath();
+          if (lz.orientation === "horizontal") {
+            ctx.moveTo(lz.x, lz.y + lz.h * 0.5);
+            ctx.lineTo(lz.x + lz.w, lz.y + lz.h * 0.5);
+          } else {
+            ctx.moveTo(lz.x + lz.w * 0.5, lz.y);
+            ctx.lineTo(lz.x + lz.w * 0.5, lz.y + lz.h);
+          }
+          ctx.strokeStyle = `rgba(251, 191, 36, ${0.55 + pulse * 0.35})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        continue;
+      }
 
-      // Multi-beam futuristic laser grid
+      // Multi-beam futuristic laser grid (outer glow + crisp inner core)
       const beamCount = 3;
       for (let i = 0; i < beamCount; i++) {
         const t = (i + 1) / (beamCount + 1);
@@ -3121,9 +3163,15 @@ class LevelSystem {
           ctx.moveTo(bx, lz.y);
           ctx.lineTo(bx, lz.y + lz.h);
         }
-        ctx.strokeStyle = `rgba(251, 113, 133, ${0.68 + pulse * 0.28})`;
-        ctx.lineWidth = i === 1 ? 2.2 : 1.4;
+        ctx.strokeStyle = `rgba(244, 63, 94, ${0.72 + pulse * 0.25})`;
+        ctx.lineWidth = i === 1 ? 3.2 : 2;
         ctx.stroke();
+
+        if (i === 1) {
+          ctx.strokeStyle = "rgba(255, 228, 230, 0.85)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
       }
     }
     ctx.restore();
@@ -4571,25 +4619,25 @@ class GameEngine {
     );
     this.renderer.updateCamera(this.player, this.levels, dt);
 
-    // Check active laser security zones
-    for (const lz of this.levels.laserZones) {
-      if (!lz.active) continue;
-      if (
-        this.player.x + this.player.radius * 0.7 > lz.x &&
-        this.player.x - this.player.radius * 0.7 < lz.x + lz.w &&
-        this.player.y + this.player.radius * 0.7 > lz.y &&
-        this.player.y - this.player.radius * 0.7 < lz.y + lz.h
-      ) {
-        this.laserTripGameOver = true;
-        this.state = GAME_STATES.CAUGHT;
-        this.timer.pause();
-        this.input.clearMovementInputs();
-        this.activeInteractTarget = null;
-        this.renderer.triggerPulse(this.player.renderX, this.player.renderY, "239, 68, 68");
-        this.audio.playAlert();
-        this.showOverlay(GAME_STATES.CAUGHT);
-        this.syncHUD(GUARD_STATES.ALERT);
-        return;
+    // Check active laser security zones with exact circle-AABB collision
+    if (!this.player.hiddenLocker) {
+      for (const lz of this.levels.laserZones) {
+        if (!lz.active) continue;
+        const closestX = CollisionSystem.clamp(this.player.x, lz.x, lz.x + lz.w);
+        const closestY = CollisionSystem.clamp(this.player.y, lz.y, lz.y + lz.h);
+        const dist = Math.hypot(this.player.x - closestX, this.player.y - closestY);
+        if (dist < this.player.radius - 2) {
+          this.laserTripGameOver = true;
+          this.state = GAME_STATES.CAUGHT;
+          this.timer.pause();
+          this.input.clearMovementInputs();
+          this.activeInteractTarget = null;
+          this.renderer.triggerPulse(this.player.renderX, this.player.renderY, "239, 68, 68");
+          this.audio.playAlert();
+          this.showOverlay(GAME_STATES.CAUGHT);
+          this.syncHUD(GUARD_STATES.ALERT);
+          return;
+        }
       }
     }
 
