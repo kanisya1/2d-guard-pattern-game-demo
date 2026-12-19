@@ -1157,8 +1157,12 @@ class Player {
  * Reusable Patrol Guard entity with waypoint patterns and occluded vision cones.
  */
 class Guard {
-  constructor(config) {
+  constructor(config, worldBounds = null) {
     this.config = config;
+    this.worldBounds = worldBounds || {
+      width: GAME_CONFIG.WORLD_WIDTH,
+      height: GAME_CONFIG.WORLD_HEIGHT
+    };
     this.radius = 16;
     this.speed = config.speed || 95;
     this.fov = config.fov || Math.PI / 3;
@@ -1189,8 +1193,8 @@ class Guard {
     return {
       x: Math.max(minLimit, minX - pad),
       y: Math.max(minLimit, minY - pad),
-      w: Math.min(GAME_CONFIG.WORLD_WIDTH - minLimit, maxX + pad) - Math.max(minLimit, minX - pad),
-      h: Math.min(GAME_CONFIG.WORLD_HEIGHT - minLimit, maxY + pad) - Math.max(minLimit, minY - pad)
+      w: Math.min(this.worldBounds.width - minLimit, maxX + pad) - Math.max(minLimit, minX - pad),
+      h: Math.min(this.worldBounds.height - minLimit, maxY + pad) - Math.max(minLimit, minY - pad)
     };
   }
 
@@ -1282,12 +1286,12 @@ class Guard {
   clampToPatrolArea() {
     const minX = Math.max(GAME_CONFIG.WALL_THICKNESS + this.radius, this.patrolBounds.x + this.radius);
     const maxX = Math.min(
-      GAME_CONFIG.WORLD_WIDTH - GAME_CONFIG.WALL_THICKNESS - this.radius,
+      this.worldBounds.width - GAME_CONFIG.WALL_THICKNESS - this.radius,
       this.patrolBounds.x + this.patrolBounds.w - this.radius
     );
     const minY = Math.max(GAME_CONFIG.WALL_THICKNESS + this.radius, this.patrolBounds.y + this.radius);
     const maxY = Math.min(
-      GAME_CONFIG.WORLD_HEIGHT - GAME_CONFIG.WALL_THICKNESS - this.radius,
+      this.worldBounds.height - GAME_CONFIG.WALL_THICKNESS - this.radius,
       this.patrolBounds.y + this.patrolBounds.h - this.radius
     );
     this.x = CollisionSystem.clamp(this.x, minX, Math.max(minX, maxX));
@@ -1762,91 +1766,139 @@ const LEVEL_DEFINITIONS = [
   {
     id: 2,
     code: "SECTOR 02",
-    name: "VAULT CORRIDOR",
-    parTime: 48,
-    playerSpawn: { x: 74, y: 74 },
-    exitZone: { x: 856, y: 428, w: 68, h: 68 },
+    name: "VAULT COMPLEX",
+    parTime: 65,
+    worldWidth: 1280,
+    worldHeight: 720,
+    playerSpawn: { x: 80, y: 80 },
+    exitZone: { x: 1170, y: 608, w: 70, h: 70 },
     corridors: [
-      { x: 36, y: 36, w: 104, h: 468 },
-      { x: 140, y: 238, w: 190, h: 62 },
-      { x: 384, y: 40, w: 84, h: 464 },
-      { x: 468, y: 40, w: 456, h: 138 },
-      { x: 526, y: 280, w: 398, h: 224 }
+      { x: 34, y: 34, w: 132, h: 652 },
+      { x: 224, y: 34, w: 280, h: 142 },
+      { x: 224, y: 234, w: 280, h: 232 },
+      { x: 224, y: 526, w: 280, h: 160 },
+      { x: 564, y: 34, w: 586, h: 142 },
+      { x: 564, y: 234, w: 300, h: 232 },
+      { x: 924, y: 284, w: 320, h: 202 },
+      { x: 564, y: 526, w: 680, h: 160 }
     ],
     walls: [
-      { x: 155, y: 16, w: 32, h: 210 },
-      { x: 155, y: 310, w: 210, h: 32 },
-      { x: 340, y: 110, w: 32, h: 140 },
-      { x: 480, y: 195, w: 180, h: 32 },
-      { x: 480, y: 315, w: 32, h: 209 },
-      { x: 690, y: 90, w: 32, h: 220 },
-      { x: 690, y: 390, w: 140, h: 32 }
+      { x: 180, y: 16, w: 32, h: 250 },
+      { x: 180, y: 360, w: 32, h: 344 },
+      { x: 212, y: 190, w: 230, h: 32 },
+      { x: 212, y: 480, w: 230, h: 32 },
+      { x: 520, y: 110, w: 32, h: 180 },
+      { x: 520, y: 390, w: 32, h: 210 },
+      { x: 552, y: 190, w: 250, h: 32 },
+      { x: 552, y: 480, w: 250, h: 32 },
+      { x: 880, y: 110, w: 32, h: 190 },
+      { x: 880, y: 400, w: 32, h: 200 },
+      { x: 912, y: 240, w: 220, h: 32 },
+      { x: 912, y: 500, w: 220, h: 32 }
+    ],
+    lockedGates: [
+      { id: "gate-a", x: 520, y: 290, w: 32, h: 100, label: "GATE A" },
+      { id: "gate-b", x: 880, y: 300, w: 32, h: 100, label: "GATE B" }
     ],
     obstacles: [
-      { x: 198, y: 145, w: 32, h: 44, kind: "console" },
-      { x: 295, y: 390, w: 46, h: 42, kind: "crate" },
-      { x: 560, y: 248, w: 54, h: 34, kind: "console" },
-      { x: 855, y: 210, w: 44, h: 48, kind: "pillar" }
+      { x: 68, y: 420, w: 48, h: 48, kind: "crate" },
+      { x: 340, y: 280, w: 46, h: 46, kind: "pillar" },
+      { x: 335, y: 580, w: 54, h: 42, kind: "console", unlocksGate: "gate-a" },
+      { x: 670, y: 325, w: 52, h: 48, kind: "crate" },
+      { x: 685, y: 112, w: 54, h: 42, kind: "console", unlocksGate: "gate-b" },
+      { x: 1020, y: 115, w: 46, h: 46, kind: "pillar" },
+      { x: 1025, y: 365, w: 52, h: 44, kind: "console" },
+      { x: 760, y: 585, w: 48, h: 44, kind: "crate" }
     ],
     hideZones: [
-      { x: 192, y: 82, w: 48, h: 54, kind: "locker", label: "LOCKER C1" },
-      { x: 300, y: 344, w: 60, h: 42, kind: "cover", label: "COVER" },
-      { x: 622, y: 236, w: 56, h: 52, kind: "locker", label: "LOCKER D2" }
+      { x: 46, y: 220, w: 62, h: 48, kind: "locker", label: "LOCKER 2A" },
+      { x: 240, y: 120, w: 60, h: 52, kind: "cover", label: "COVER" },
+      { x: 432, y: 400, w: 62, h: 48, kind: "locker", label: "LOCKER 2B" },
+      { x: 575, y: 242, w: 60, h: 54, kind: "cover", label: "COVER" },
+      { x: 795, y: 408, w: 62, h: 48, kind: "locker", label: "LOCKER 2C" },
+      { x: 936, y: 560, w: 64, h: 54, kind: "cover", label: "COVER" },
+      { x: 1168, y: 310, w: 62, h: 48, kind: "locker", label: "LOCKER 2D" }
     ],
     lights: [
-      { x: 74, y: 74, radius: 130, color: "34, 211, 238", intensity: 0.2 },
-      { x: 260, y: 450, radius: 145, color: "16, 185, 129", intensity: 0.18 },
-      { x: 430, y: 270, radius: 165, color: "56, 189, 248", intensity: 0.16 },
-      { x: 570, y: 120, radius: 145, color: "16, 185, 129", intensity: 0.18 },
-      { x: 890, y: 462, radius: 155, color: "16, 185, 129", intensity: 0.22 }
+      { x: 80, y: 80, radius: 145, color: "34, 211, 238", intensity: 0.22 },
+      { x: 365, y: 110, radius: 155, color: "16, 185, 129", intensity: 0.18 },
+      { x: 365, y: 380, radius: 165, color: "56, 189, 248", intensity: 0.16 },
+      { x: 700, y: 345, radius: 185, color: "56, 189, 248", intensity: 0.18 },
+      { x: 1090, y: 120, radius: 160, color: "16, 185, 129", intensity: 0.18 },
+      { x: 1205, y: 642, radius: 175, color: "16, 185, 129", intensity: 0.24 }
     ],
     objectives: [
-      { id: "intel-1", x: 260, y: 450 },
-      { id: "intel-2", x: 570, y: 120 },
-      { id: "intel-3", x: 600, y: 380 },
-      { id: "intel-4", x: 840, y: 110 }
+      { id: "intel-1", x: 100, y: 630 },
+      { id: "intel-2", x: 365, y: 110 },
+      { id: "intel-3", x: 700, y: 420 },
+      { id: "intel-4", x: 1140, y: 130 },
+      { id: "intel-5", x: 970, y: 645 }
     ],
     guards: [
       {
-        waypoints: [
-          { x: 260, y: 80 },
-          { x: 260, y: 265 },
-          { x: 95, y: 265 },
-          { x: 95, y: 455 }
-        ],
+        waypoints: [{ x: 142, y: 195 }, { x: 142, y: 575 }],
+        patrolBounds: { x: 40, y: 150, w: 135, h: 485 },
         patrolMode: "pingpong",
-        speed: 100,
+        speed: 96,
+        turnSpeed: 5.0,
+        fov: Math.PI / 3.1,
+        visionRange: 172,
+        pauseDuration: 0.55
+      },
+      {
+        waypoints: [
+          { x: 265, y: 252 },
+          { x: 455, y: 252 },
+          { x: 455, y: 432 },
+          { x: 265, y: 432 }
+        ],
+        patrolBounds: { x: 215, y: 224, w: 300, h: 252 },
+        patrolMode: "loop",
+        speed: 102,
+        turnSpeed: 5.2,
         fov: Math.PI / 3,
-        visionRange: 170,
+        visionRange: 178,
         pauseDuration: 0.45
       },
       {
-        waypoints: [{ x: 430, y: 85 }, { x: 430, y: 455 }],
+        waypoints: [
+          { x: 605, y: 266 },
+          { x: 775, y: 266 },
+          { x: 775, y: 425 },
+          { x: 605, y: 425 }
+        ],
+        patrolBounds: { x: 556, y: 224, w: 320, h: 252 },
+        patrolMode: "loop",
+        speed: 108,
+        turnSpeed: 5.2,
+        fov: Math.PI / 3,
+        visionRange: 182,
+        pauseDuration: 0.4
+      },
+      {
+        waypoints: [{ x: 600, y: 68 }, { x: 1175, y: 68 }],
+        patrolBounds: { x: 556, y: 20, w: 695, h: 160 },
         patrolMode: "pingpong",
-        speed: 110,
+        speed: 115,
+        turnSpeed: 5.4,
         fov: Math.PI / 3.2,
-        visionRange: 175,
+        visionRange: 188,
         pauseDuration: 0.5
       },
       {
         waypoints: [
-          { x: 590, y: 310 },
-          { x: 590, y: 455 },
-          { x: 855, y: 455 }
+          { x: 965, y: 315 },
+          { x: 1185, y: 315 },
+          { x: 1185, y: 555 },
+          { x: 965, y: 555 }
         ],
-        patrolMode: "pingpong",
-        speed: 98,
-        fov: Math.PI / 3,
-        visionRange: 165,
-        pauseDuration: 0.5
-      },
-      {
-        waypoints: [{ x: 790, y: 75 }, { x: 790, y: 330 }],
+        patrolBounds: { x: 916, y: 274, w: 344, h: 350 },
         patrolMode: "pingpong",
         speed: 105,
+        turnSpeed: 5.1,
         fov: Math.PI / 3,
         visionRange: 180,
-        pauseDuration: 0.55
+        pauseDuration: 0.5
       }
     ]
   }
@@ -1860,9 +1912,12 @@ class LevelSystem {
     this.definitions = definitions;
     this.currentIndex = 0;
     this.current = null;
+    this.worldWidth = GAME_CONFIG.WORLD_WIDTH;
+    this.worldHeight = GAME_CONFIG.WORLD_HEIGHT;
     this.corridors = [];
     this.walls = [];
     this.obstacles = [];
+    this.lockedGates = [];
     this.hideZones = [];
     this.colliders = [];
     this.lights = [];
@@ -1876,14 +1931,29 @@ class LevelSystem {
     return this.definitions.length;
   }
 
+  rebuildColliders() {
+    const activeGates = this.lockedGates.filter((g) => !g.unlocked);
+    this.colliders = [...this.walls, ...this.obstacles, ...activeGates];
+  }
+
+  unlockGate(gateId) {
+    const gate = this.lockedGates.find((g) => g.id === gateId && !g.unlocked);
+    if (!gate) return null;
+    gate.unlocked = true;
+    this.rebuildColliders();
+    return gate;
+  }
+
   loadLevel(index) {
     this.currentIndex = CollisionSystem.clamp(index, 0, this.definitions.length - 1);
     const def = this.definitions[this.currentIndex];
     this.current = def;
 
     const wt = GAME_CONFIG.WALL_THICKNESS;
-    const W = GAME_CONFIG.WORLD_WIDTH;
-    const H = GAME_CONFIG.WORLD_HEIGHT;
+    this.worldWidth = def.worldWidth || GAME_CONFIG.WORLD_WIDTH;
+    this.worldHeight = def.worldHeight || GAME_CONFIG.WORLD_HEIGHT;
+    const W = this.worldWidth;
+    const H = this.worldHeight;
 
     const borderWalls = [
       { x: 0, y: 0, w: W, h: wt },
@@ -1898,15 +1968,21 @@ class LevelSystem {
       ...o,
       hacked: false
     }));
+    this.lockedGates = (def.lockedGates || []).map((g) => ({
+      ...g,
+      unlocked: false,
+      openProgress: 0
+    }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
-    this.colliders = [...this.walls, ...this.obstacles];
+    this.rebuildColliders();
     this.lights = (def.lights || []).map((l) => ({ ...l }));
     this.objectives = def.objectives.map((o) => ({
       ...o,
       radius: 13,
       collected: false
     }));
-    this.guards = def.guards.map((g) => new Guard(g));
+    const worldBounds = { width: W, height: H };
+    this.guards = def.guards.map((g) => new Guard(g, worldBounds));
     this.doorOpenProgress = 0;
     return this.current;
   }
@@ -1956,12 +2032,18 @@ class LevelSystem {
       const cy = CollisionSystem.clamp(player.y, obs.y, obs.y + obs.h);
       const dist = Math.hypot(player.x - cx, player.y - cy);
       if (dist <= player.radius + 26) {
+        const linkedGate = obs.unlocksGate
+          ? this.lockedGates.find((g) => g.id === obs.unlocksGate)
+          : null;
+        const label = linkedGate
+          ? `HACK TERMINAL // UNLOCK ${linkedGate.label} (+150)`
+          : "HACK TERMINAL (+150)";
         return {
           type: "terminal",
           target: obs,
           x: obs.x + obs.w / 2,
           y: obs.y - 14,
-          label: "HACK TERMINAL (+150)"
+          label
         };
       }
     }
@@ -2002,11 +2084,15 @@ class LevelSystem {
     this.pulse += dt * 3;
     const targetOpen = this.allObjectivesCollected() ? 1 : 0;
     this.doorOpenProgress += (targetOpen - this.doorOpenProgress) * Math.min(1, dt * 4.5);
+    for (const gate of this.lockedGates) {
+      const targetGateOpen = gate.unlocked ? 1 : 0;
+      gate.openProgress += (targetGateOpen - gate.openProgress) * Math.min(1, dt * 5);
+    }
   }
 
   renderFloor(ctx) {
-    const W = GAME_CONFIG.WORLD_WIDTH;
-    const H = GAME_CONFIG.WORLD_HEIGHT;
+    const W = this.worldWidth;
+    const H = this.worldHeight;
     const step = GAME_CONFIG.GRID_SIZE;
 
     ctx.fillStyle = "#060a11";
@@ -2199,7 +2285,75 @@ class LevelSystem {
     ctx.restore();
   }
 
-  renderExitIndicator(ctx, player) {
+  renderLockedGates(ctx) {
+    if (!this.lockedGates.length) return;
+    ctx.save();
+    for (const gate of this.lockedGates) {
+      const cx = gate.x + gate.w / 2;
+      const cy = gate.y + gate.h / 2;
+      const openFrac = CollisionSystem.clamp(gate.openProgress, 0, 1);
+
+      // Floor threshold
+      ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.12)" : "rgba(245, 158, 11, 0.12)";
+      ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+
+      // Sliding security barrier panels (vertical or horizontal depending on gate aspect)
+      const isVertical = gate.h >= gate.w;
+      if (isVertical) {
+        const halfH = gate.h / 2;
+        const slide = openFrac * (halfH - 6);
+        const panelH = Math.max(4, halfH - slide);
+        ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.3)" : "rgba(245, 158, 11, 0.28)";
+        ctx.fillRect(gate.x + 2, gate.y + 1, gate.w - 4, panelH);
+        ctx.fillRect(gate.x + 2, gate.y + gate.h - panelH - 1, gate.w - 4, panelH);
+      } else {
+        const halfW = gate.w / 2;
+        const slide = openFrac * (halfW - 6);
+        const panelW = Math.max(4, halfW - slide);
+        ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.3)" : "rgba(245, 158, 11, 0.28)";
+        ctx.fillRect(gate.x + 1, gate.y + 2, panelW, gate.h - 4);
+        ctx.fillRect(gate.x + gate.w - panelW - 1, gate.y + 2, panelW, gate.h - 4);
+      }
+
+      // Laser barrier beams when locked
+      if (!gate.unlocked) {
+        const beamAlpha = 0.55 + 0.35 * Math.sin(this.pulse * 2.2);
+        ctx.strokeStyle = `rgba(245, 158, 11, ${beamAlpha})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (isVertical) {
+          for (let offset = -6; offset <= 6; offset += 6) {
+            ctx.moveTo(cx + offset, gate.y + 4);
+            ctx.lineTo(cx + offset, gate.y + gate.h - 4);
+          }
+        } else {
+          for (let offset = -6; offset <= 6; offset += 6) {
+            ctx.moveTo(gate.x + 4, cy + offset);
+            ctx.lineTo(gate.x + gate.w - 4, cy + offset);
+          }
+        }
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = gate.unlocked ? "rgba(52, 211, 153, 0.7)" : "rgba(245, 158, 11, 0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(gate.x + 0.5, gate.y + 0.5, gate.w - 1, gate.h - 1);
+
+      // Gate status tag
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const tagText = gate.unlocked ? `${gate.label} OPEN` : `${gate.label} LOCKED`;
+      const tagW = ctx.measureText(tagText).width + 10;
+      ctx.fillStyle = "rgba(6, 11, 18, 0.88)";
+      ctx.fillRect(cx - tagW / 2, gate.y - 16, tagW, 14);
+      ctx.fillStyle = gate.unlocked ? "#6ee7b7" : "#fbbf24";
+      ctx.fillText(tagText, cx, gate.y - 9);
+    }
+    ctx.restore();
+  }
+
+  renderExitIndicator(ctx, player, camera = { x: 0, y: 0 }) {
     const exit = this.current.exitZone;
     const ex = exit.x + exit.w / 2;
     const ey = exit.y + exit.h / 2;
@@ -2238,8 +2392,8 @@ class LevelSystem {
       if (dist > 55) {
         const dirAngle = Math.atan2(dy, dx);
         const orbitR = 30;
-        const ax = player.renderX + Math.cos(dirAngle) * orbitR;
-        const ay = player.renderY + Math.sin(dirAngle) * orbitR;
+        const ax = player.renderX - Math.round(camera.x) + Math.cos(dirAngle) * orbitR;
+        const ay = player.renderY - Math.round(camera.y) + Math.sin(dirAngle) * orbitR;
         ctx.translate(ax, ay);
         ctx.rotate(dirAngle);
         ctx.beginPath();
@@ -2383,6 +2537,30 @@ class RenderSystem {
 
     this.cachedLevelId = null;
     this.pulses = [];
+    this.camera = { x: 0, y: 0 };
+  }
+
+  updateCamera(player, levels, dt = 0, snap = false) {
+    const maxX = Math.max(0, levels.worldWidth - GAME_CONFIG.WORLD_WIDTH);
+    const maxY = Math.max(0, levels.worldHeight - GAME_CONFIG.WORLD_HEIGHT);
+    const targetX = CollisionSystem.clamp(
+      player.renderX - GAME_CONFIG.WORLD_WIDTH / 2,
+      0,
+      maxX
+    );
+    const targetY = CollisionSystem.clamp(
+      player.renderY - GAME_CONFIG.WORLD_HEIGHT / 2,
+      0,
+      maxY
+    );
+    if (snap || dt <= 0) {
+      this.camera.x = targetX;
+      this.camera.y = targetY;
+      return;
+    }
+    const factor = Math.min(1, dt * 8.5);
+    this.camera.x += (targetX - this.camera.x) * factor;
+    this.camera.y += (targetY - this.camera.y) * factor;
   }
 
   invalidateCache() {
@@ -2406,8 +2584,18 @@ class RenderSystem {
     if (!levels.current || this.cachedLevelId === levels.current.id) return;
     this.cachedLevelId = levels.current.id;
 
+    if (
+      this.staticEnvCanvas.width !== levels.worldWidth ||
+      this.staticEnvCanvas.height !== levels.worldHeight
+    ) {
+      this.staticEnvCanvas.width = levels.worldWidth;
+      this.staticEnvCanvas.height = levels.worldHeight;
+      this.lightingCanvas.width = Math.round(levels.worldWidth * this.lightScale);
+      this.lightingCanvas.height = Math.round(levels.worldHeight * this.lightScale);
+    }
+
     const sctx = this.staticCtx;
-    sctx.clearRect(0, 0, GAME_CONFIG.WORLD_WIDTH, GAME_CONFIG.WORLD_HEIGHT);
+    sctx.clearRect(0, 0, levels.worldWidth, levels.worldHeight);
     levels.renderFloor(sctx);
     levels.renderWalls(sctx);
     levels.renderObstacles(sctx);
@@ -2474,8 +2662,8 @@ class RenderSystem {
       this.lightingCanvas,
       0,
       0,
-      GAME_CONFIG.WORLD_WIDTH,
-      GAME_CONFIG.WORLD_HEIGHT
+      levels.worldWidth,
+      levels.worldHeight
     );
 
     // 3. Soft additive atmospheric bloom for overhead security lights
@@ -2492,7 +2680,7 @@ class RenderSystem {
     ctx.restore();
   }
 
-  renderInteractPrompt(ctx, interactTarget) {
+  renderInteractPrompt(ctx, interactTarget, levels) {
     if (!interactTarget) return;
     const text = `[E] / TAP: ${interactTarget.label}`;
     ctx.save();
@@ -2500,8 +2688,8 @@ class RenderSystem {
     const textW = ctx.measureText(text).width;
     const boxW = textW + 18;
     const boxH = 22;
-    const bx = CollisionSystem.clamp(interactTarget.x - boxW / 2, 22, GAME_CONFIG.WORLD_WIDTH - boxW - 22);
-    const by = CollisionSystem.clamp(interactTarget.y - boxH / 2, 22, GAME_CONFIG.WORLD_HEIGHT - boxH - 22);
+    const bx = CollisionSystem.clamp(interactTarget.x - boxW / 2, 22, levels.worldWidth - boxW - 22);
+    const by = CollisionSystem.clamp(interactTarget.y - boxH / 2, 22, levels.worldHeight - boxH - 22);
 
     ctx.fillStyle = "rgba(6, 12, 20, 0.9)";
     ctx.strokeStyle = "rgba(16, 185, 129, 0.85)";
@@ -2540,7 +2728,7 @@ class RenderSystem {
     ctx.restore();
   }
 
-  renderEscapeEffects(ctx, levels, player) {
+  renderEscapeWorldEffects(ctx, levels, player) {
     if (!player || player.escapeProgress <= 0) return;
     const p = Math.min(1, player.escapeProgress);
     const exit = levels.current.exitZone;
@@ -2566,8 +2754,12 @@ class RenderSystem {
       ctx.lineWidth = 2.2;
       ctx.stroke();
     }
+    ctx.restore();
+  }
 
-    // Extraction confirmation banner
+  renderEscapeBanner(ctx, player) {
+    if (!player || player.escapeProgress <= 0) return;
+    ctx.save();
     ctx.font = "bold 14px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -2581,20 +2773,108 @@ class RenderSystem {
     ctx.restore();
   }
 
+  renderMinimap(ctx, levels, player) {
+    if (
+      levels.worldWidth <= GAME_CONFIG.WORLD_WIDTH &&
+      levels.worldHeight <= GAME_CONFIG.WORLD_HEIGHT
+    ) {
+      return;
+    }
+
+    const mapW = 160;
+    const mapH = Math.round(mapW * (levels.worldHeight / levels.worldWidth));
+    const pad = 14;
+    const mx = GAME_CONFIG.WORLD_WIDTH - mapW - pad;
+    const my = GAME_CONFIG.WORLD_HEIGHT - mapH - pad;
+    const sx = mapW / levels.worldWidth;
+    const sy = mapH / levels.worldHeight;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(6, 11, 19, 0.84)";
+    ctx.fillRect(mx, my, mapW, mapH);
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mx + 0.5, my + 0.5, mapW - 1, mapH - 1);
+
+    // Walls
+    ctx.fillStyle = "rgba(100, 116, 139, 0.55)";
+    for (const w of levels.walls) {
+      ctx.fillRect(mx + w.x * sx, my + w.y * sy, Math.max(1, w.w * sx), Math.max(1, w.h * sy));
+    }
+
+    // Locked gates
+    for (const gate of levels.lockedGates) {
+      ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.7)" : "rgba(245, 158, 11, 0.9)";
+      ctx.fillRect(mx + gate.x * sx, my + gate.y * sy, Math.max(2, gate.w * sx), Math.max(2, gate.h * sy));
+    }
+
+    // Exit zone
+    const exit = levels.current.exitZone;
+    ctx.fillStyle = levels.allObjectivesCollected() ? "#34d399" : "rgba(245, 158, 11, 0.75)";
+    ctx.fillRect(mx + exit.x * sx, my + exit.y * sy, Math.max(4, exit.w * sx), Math.max(4, exit.h * sy));
+
+    // Uncollected intel
+    ctx.fillStyle = "#34d399";
+    for (const obj of levels.objectives) {
+      if (obj.collected) continue;
+      ctx.beginPath();
+      ctx.arc(mx + obj.x * sx, my + obj.y * sy, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Guards
+    for (const guard of levels.guards) {
+      ctx.fillStyle =
+        guard.state === GUARD_STATES.ALERT
+          ? "#ef4444"
+          : guard.state === GUARD_STATES.SUSPICIOUS
+            ? "#f59e0b"
+            : "#fb7185";
+      ctx.beginPath();
+      ctx.arc(mx + guard.renderX * sx, my + guard.renderY * sy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.arc(mx + player.renderX * sx, my + player.renderY * sy, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Camera viewport box
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      mx + this.camera.x * sx,
+      my + this.camera.y * sy,
+      GAME_CONFIG.WORLD_WIDTH * sx,
+      GAME_CONFIG.WORLD_HEIGHT * sy
+    );
+    ctx.restore();
+  }
+
   renderScene(ctx, levels, player, settings, interactTarget = null, showExitIndicator = false) {
     this.ensureStaticEnvironment(levels);
+
+    const camX = Math.round(this.camera.x);
+    const camY = Math.round(this.camera.y);
+
+    ctx.clearRect(0, 0, GAME_CONFIG.WORLD_WIDTH, GAME_CONFIG.WORLD_HEIGHT);
+    ctx.save();
+    ctx.translate(-camX, -camY);
 
     // Blit cached floor, corridors, walls, and obstacles in a single draw call
     ctx.drawImage(
       this.staticEnvCanvas,
       0,
       0,
-      GAME_CONFIG.WORLD_WIDTH,
-      GAME_CONFIG.WORLD_HEIGHT
+      levels.worldWidth,
+      levels.worldHeight
     );
 
     levels.renderSpawnZone(ctx);
     levels.renderHideZones(ctx, player);
+    levels.renderLockedGates(ctx);
     levels.renderExitZone(ctx);
 
     if (settings.showPatrolPaths) {
@@ -2630,16 +2910,22 @@ class RenderSystem {
       this.renderLighting(ctx, levels, player);
     }
 
-    this.renderAlertEffects(ctx, levels);
-    this.renderEscapeEffects(ctx, levels, player);
-
-    if (showExitIndicator) {
-      levels.renderExitIndicator(ctx, player);
-    }
+    this.renderEscapeWorldEffects(ctx, levels, player);
 
     if (interactTarget) {
-      this.renderInteractPrompt(ctx, interactTarget);
+      this.renderInteractPrompt(ctx, interactTarget, levels);
     }
+
+    ctx.restore();
+
+    this.renderAlertEffects(ctx, levels);
+    this.renderEscapeBanner(ctx, player);
+
+    if (showExitIndicator) {
+      levels.renderExitIndicator(ctx, player, this.camera);
+    }
+
+    this.renderMinimap(ctx, levels, player);
   }
 }
 
@@ -3341,6 +3627,7 @@ class GameEngine {
     this.input.clearMovementInputs();
     this.input.resetToggles();
     this.player.reset(levelDef.playerSpawn);
+    this.renderer.updateCamera(this.player, this.levels, 0, true);
     for (const guard of this.levels.guards) {
       guard.computeVisionPolygon(this.levels.colliders);
     }
@@ -3418,13 +3705,26 @@ class GameEngine {
       this.audio.playMenuClick();
     } else if (action.type === "locker-exit") {
       const bounds = {
-        width: GAME_CONFIG.WORLD_WIDTH,
-        height: GAME_CONFIG.WORLD_HEIGHT
+        width: this.levels.worldWidth,
+        height: this.levels.worldHeight
       };
       this.player.exitLocker(this.levels.colliders, bounds);
       this.audio.playMenuClick();
     } else if (action.type === "terminal") {
       action.target.hacked = true;
+      if (action.target.unlocksGate) {
+        const unlockedGate = this.levels.unlockGate(action.target.unlocksGate);
+        if (unlockedGate) {
+          this.renderer.triggerPulse(
+            unlockedGate.x + unlockedGate.w / 2,
+            unlockedGate.y + unlockedGate.h / 2,
+            "16, 185, 129"
+          );
+          for (const guard of this.levels.guards) {
+            guard.computeVisionPolygon(this.levels.colliders);
+          }
+        }
+      }
       this.renderer.invalidateCache();
       this.renderer.triggerPulse(
         action.target.x + action.target.w / 2,
@@ -3477,6 +3777,7 @@ class GameEngine {
       const ey = exit.y + exit.h / 2;
       this.player.renderX += (ex - this.player.renderX) * Math.min(1, dt * 10);
       this.player.renderY += (ey - this.player.renderY) * Math.min(1, dt * 10);
+      this.renderer.updateCamera(this.player, this.levels, dt);
 
       if (this.escapeTimer >= duration) {
         const isFinalSector = this.levels.currentIndex >= this.levels.totalLevels - 1;
@@ -3498,8 +3799,8 @@ class GameEngine {
     this.sensorScrambleTimer = Math.max(0, this.sensorScrambleTimer - dt);
 
     const bounds = {
-      width: GAME_CONFIG.WORLD_WIDTH,
-      height: GAME_CONFIG.WORLD_HEIGHT
+      width: this.levels.worldWidth,
+      height: this.levels.worldHeight
     };
     this.player.update(
       dt,
@@ -3508,6 +3809,7 @@ class GameEngine {
       bounds,
       this.levels.hideZones
     );
+    this.renderer.updateCamera(this.player, this.levels, dt);
 
     // Check intel objective pickups
     for (const obj of this.levels.objectives) {
