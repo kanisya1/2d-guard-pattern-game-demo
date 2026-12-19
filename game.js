@@ -27,6 +27,7 @@ const GAME_CONFIG = Object.freeze({
   CLEARED_SECTORS_KEY: "guard_pattern_g0329_cleared_sectors",
   UNLOCKED_LEVEL_KEY: "guard_pattern_g0329_unlocked_level",
   OBJECTIVE_PROGRESS_KEY: "guard_pattern_g0329_sector_progress",
+  CLAIMED_BONUSES_KEY: "guard_pattern_g0329_claimed_bonuses",
   MAX_DT: 0.05
 });
 
@@ -2673,6 +2674,13 @@ const LEVEL_DEFINITIONS = [
       { id: "intel-5", x: 1100, y: 110 },
       { id: "intel-6", x: 1100, y: 600 }
     ],
+    bonusItems: [
+      { id: "bonus-5a", x: 64, y: 290, points: 100, label: "CHIP" },
+      { id: "bonus-5b", x: 315, y: 185, points: 125, label: "CELL" },
+      { id: "bonus-5c", x: 315, y: 430, points: 125, label: "CIPHER" },
+      { id: "bonus-5d", x: 830, y: 635, points: 150, label: "RELIC" },
+      { id: "bonus-5e", x: 1185, y: 155, points: 200, label: "APEX" }
+    ],
     laserZones: [
       { id: "laser-5n", x: 940, y: 140, w: 18, h: 90, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 1.8, phaseOffset: 0.4, switchId: "sw-5n", label: "LASER A1" },
       { id: "laser-5s", x: 940, y: 490, w: 18, h: 90, orientation: "vertical", active: true, onDuration: 2.7, offDuration: 1.7, phaseOffset: 1.1, switchId: "sw-5s", label: "LASER A2" }
@@ -2765,6 +2773,7 @@ class LevelSystem {
     this.laserZones = [];
     this.switches = [];
     this.keys = [];
+    this.bonusItems = [];
     this.hideZones = [];
     this.colliders = [];
     this.lights = [];
@@ -2867,6 +2876,13 @@ class LevelSystem {
       radius: 16,
       collected: false
     }));
+    this.bonusItems = (def.bonusItems || []).map((b) => ({
+      ...b,
+      radius: 13,
+      points: b.points || 125,
+      collected: false,
+      alreadyClaimed: false
+    }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
     this.rebuildColliders();
     this.lights = (def.lights || []).map((l) => ({ ...l }));
@@ -2887,6 +2903,10 @@ class LevelSystem {
 
   collectedKeyCount() {
     return this.keys.filter((k) => k.collected).length;
+  }
+
+  collectedBonusCount() {
+    return this.bonusItems.filter((b) => b.collected || b.alreadyClaimed).length;
   }
 
   activatedSwitchCount() {
@@ -3850,6 +3870,55 @@ class LevelSystem {
     ctx.restore();
   }
 
+  renderBonusItems(ctx) {
+    if (this.bonusItems.length === 0) return;
+    ctx.save();
+    for (const item of this.bonusItems) {
+      if (item.collected) continue;
+      const claimed = Boolean(item.alreadyClaimed);
+      const bob = Math.sin(this.pulse * 1.4 + item.x * 0.03) * 2.5;
+
+      ctx.save();
+      ctx.translate(item.x, item.y + bob);
+
+      // Outer shimmer ring
+      ctx.beginPath();
+      ctx.arc(0, 0, item.radius + 3 + Math.sin(this.pulse * 2) * 1.8, 0, Math.PI * 2);
+      ctx.strokeStyle = claimed ? "rgba(148, 163, 184, 0.25)" : "rgba(251, 191, 36, 0.45)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Diamond bonus relic icon
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(0, 10);
+      ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fillStyle = claimed ? "rgba(30, 41, 59, 0.65)" : "#1e1b4b";
+      ctx.fill();
+      ctx.strokeStyle = claimed ? "rgba(148, 163, 184, 0.55)" : "#fbbf24";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = claimed ? "#94a3b8" : "#fde047";
+      ctx.fill();
+
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = claimed ? "#94a3b8" : "#fde047";
+      ctx.fillText(
+        claimed ? `${item.label} (CLAIMED)` : `${item.label} +${item.points}`,
+        0,
+        -15
+      );
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   renderObjectives(ctx, assets) {
     const sprite = assets.get("objective");
     for (const obj of this.objectives) {
@@ -4245,6 +4314,7 @@ class RenderSystem {
     levels.renderLaserZones(ctx, player);
     levels.renderSwitches(ctx);
     levels.renderKeys(ctx);
+    levels.renderBonusItems(ctx);
     levels.renderDynamicObstacles(ctx);
     levels.renderExitZone(ctx);
 
@@ -4379,10 +4449,45 @@ class ScoreSystem {
     }
   }
 
+  loadClaimedBonuses() {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.CLAIMED_BONUSES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  isBonusClaimed(bonusId) {
+    if (!this.claimedBonuses) {
+      this.claimedBonuses = this.loadClaimedBonuses();
+    }
+    return this.claimedBonuses.includes(bonusId);
+  }
+
+  claimBonus(bonusId, points = 125) {
+    if (!this.claimedBonuses) {
+      this.claimedBonuses = this.loadClaimedBonuses();
+    }
+    if (this.claimedBonuses.includes(bonusId)) {
+      return false;
+    }
+    this.claimedBonuses.push(bonusId);
+    try {
+      localStorage.setItem(GAME_CONFIG.CLAIMED_BONUSES_KEY, JSON.stringify(this.claimedBonuses));
+    } catch {
+      // Ignore storage errors
+    }
+    this.addBonus(points);
+    return true;
+  }
+
   resetAllProgress() {
     this.score = 0;
     this.highScore = 0;
     this.clearedSectors = [];
+    this.claimedBonuses = [];
     this.unlockedLevel = 1;
     this.wasDetectedThisSector = false;
     this.sectorActionScore = 0;
@@ -4397,6 +4502,7 @@ class ScoreSystem {
       localStorage.removeItem(GAME_CONFIG.HIGH_SCORE_KEY);
       localStorage.removeItem(GAME_CONFIG.CLEARED_SECTORS_KEY);
       localStorage.removeItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY);
+      localStorage.removeItem(GAME_CONFIG.CLAIMED_BONUSES_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -4548,6 +4654,8 @@ class GameEngine {
       hudIntel: document.getElementById("hudIntel"),
       hudKeysPill: document.getElementById("hudKeysPill"),
       hudKeys: document.getElementById("hudKeys"),
+      hudBonusPill: document.getElementById("hudBonusPill"),
+      hudBonus: document.getElementById("hudBonus"),
       hudScore: document.getElementById("hudScore"),
       hudTimerPill: document.getElementById("hudTimerPill"),
       hudTimerLabel: document.getElementById("hudTimerLabel"),
@@ -5112,6 +5220,9 @@ class GameEngine {
 
   loadSector(index, preserveRunScore = true) {
     const levelDef = this.levels.loadLevel(index);
+    for (const item of this.levels.bonusItems) {
+      item.alreadyClaimed = this.scoreSystem.isBonusClaimed(item.id);
+    }
     this.renderer.invalidateCache();
     this.input.clearMovementInputs();
     this.input.resetToggles();
@@ -5463,6 +5574,22 @@ class GameEngine {
       }
     }
 
+    // Check collectible bonus items (prevents duplicate rewards across replays)
+    for (const item of this.levels.bonusItems) {
+      if (item.collected || !CollisionSystem.circleIntersectsCircle(this.player, item)) continue;
+      item.collected = true;
+      const rewarded = this.scoreSystem.claimBonus(item.id, item.points);
+      if (rewarded) {
+        item.alreadyClaimed = true;
+        this.renderer.triggerPulse(item.x, item.y, "251, 191, 36");
+        this.audio.playPickup();
+      } else {
+        this.renderer.triggerPulse(item.x, item.y, "148, 163, 184");
+        this.audio.playMenuClick();
+      }
+      this.saveObjectiveProgress();
+    }
+
     // Check intel objective pickups
     for (const obj of this.levels.objectives) {
       if (!obj.collected && CollisionSystem.circleIntersectsCircle(this.player, obj)) {
@@ -5604,6 +5731,13 @@ class GameEngine {
       this.dom.hudKeysPill.hidden = totalKeys === 0;
       if (totalKeys > 0) {
         this.dom.hudKeys.textContent = `${this.levels.collectedKeyCount()} / ${totalKeys}`;
+      }
+    }
+    if (this.dom.hudBonusPill && this.dom.hudBonus) {
+      const totalBonus = this.levels.bonusItems.length;
+      this.dom.hudBonusPill.hidden = totalBonus === 0;
+      if (totalBonus > 0) {
+        this.dom.hudBonus.textContent = `${this.levels.collectedBonusCount()} / ${totalBonus}`;
       }
     }
     this.dom.hudScore.textContent = this.scoreSystem.formatScore();
