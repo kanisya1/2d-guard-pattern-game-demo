@@ -2630,8 +2630,10 @@ const LEVEL_DEFINITIONS = [
       { id: "key-5c", x: 740, y: 110, unlocksGate: "gate-5c", label: "KEY C", color: "#a78bfa" }
     ],
     movingBarriers: [
-      { id: "barrier-5a", x: 194, y: 268, w: 24, h: 42, axis: "y", range: 52, speed: 1.7, phase: 0.3, label: "BARRIER X1" },
-      { id: "barrier-5b", x: 710, y: 470, w: 42, h: 24, axis: "x", range: 54, speed: 1.85, phase: 1.2, label: "BARRIER X2" }
+      { id: "barrier-5a", x: 194, y: 268, w: 24, h: 42, axis: "y", pattern: "pulse", range: 52, speed: 1.45, phase: 0.3, label: "BARRIER X1" },
+      { id: "barrier-5b", x: 710, y: 470, w: 42, h: 24, axis: "x", pattern: "pingpong", range: 58, speed: 1.65, phase: 1.2, label: "BARRIER X2" },
+      { id: "barrier-5c", x: 496, y: 56, w: 20, h: 44, axis: "y", pattern: "sine", range: 86, speed: 1.5, phase: 0.8, label: "BARRIER X3" },
+      { id: "barrier-5d", x: 800, y: 112, w: 26, h: 26, pattern: "patrol-rect", rangeX: 48, rangeY: 72, speed: 0.9, phase: 0, label: "DRONE X4" }
     ],
     obstacles: [
       { x: 72, y: 180, w: 46, h: 46, kind: "crate", pushable: true },
@@ -3054,11 +3056,66 @@ class LevelSystem {
       for (const b of this.movingBarriers) {
         if (b.disabled) continue;
         b.phase += dt * b.speed;
-        const offset = (Math.sin(b.phase) * 0.5 + 0.5) * b.range;
-        if (b.axis === "x") {
-          b.x = b.baseX + offset;
+        const pattern = b.pattern || "sine";
+        b.inSafePause = false;
+
+        if (pattern === "patrol-rect") {
+          const rx = b.rangeX || 48;
+          const ry = b.rangeY || 48;
+          const t = ((b.phase % 4) + 4) % 4;
+          if (t < 1) {
+            b.x = b.baseX + rx * t;
+            b.y = b.baseY;
+          } else if (t < 2) {
+            b.x = b.baseX + rx;
+            b.y = b.baseY + ry * (t - 1);
+          } else if (t < 3) {
+            b.x = b.baseX + rx * (3 - t);
+            b.y = b.baseY + ry;
+          } else {
+            b.x = b.baseX;
+            b.y = b.baseY + ry * (4 - t);
+          }
+        } else if (pattern === "pulse") {
+          // Hold safely at each endpoint before sweeping smoothly across
+          const cycle = ((b.phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const norm = cycle / (Math.PI * 2);
+          let frac = 0;
+          if (norm < 0.25) {
+            frac = 0;
+            b.inSafePause = true;
+          } else if (norm < 0.5) {
+            frac = (norm - 0.25) / 0.25;
+          } else if (norm < 0.75) {
+            frac = 1;
+            b.inSafePause = true;
+          } else {
+            frac = 1 - (norm - 0.75) / 0.25;
+          }
+          const offset = frac * b.range;
+          if (b.axis === "x") {
+            b.x = b.baseX + offset;
+          } else {
+            b.y = b.baseY + offset;
+          }
+        } else if (pattern === "pingpong") {
+          // Constant-speed predictable linear oscillation
+          const cyc = ((b.phase / Math.PI) % 2 + 2) % 2;
+          const frac = cyc <= 1 ? cyc : 2 - cyc;
+          const offset = frac * b.range;
+          if (b.axis === "x") {
+            b.x = b.baseX + offset;
+          } else {
+            b.y = b.baseY + offset;
+          }
         } else {
-          b.y = b.baseY + offset;
+          // Smooth sinusoidal sweep (default for Levels 2-4)
+          const offset = (Math.sin(b.phase) * 0.5 + 0.5) * b.range;
+          if (b.axis === "x") {
+            b.x = b.baseX + offset;
+          } else {
+            b.y = b.baseY + offset;
+          }
         }
         moved = true;
       }
@@ -3545,20 +3602,35 @@ class LevelSystem {
     ctx.save();
     for (const b of this.movingBarriers) {
       // Draw track rail showing full sweep range
-      ctx.strokeStyle = b.disabled ? "rgba(16, 185, 129, 0.22)" : "rgba(244, 63, 94, 0.28)";
+      ctx.strokeStyle = b.disabled
+        ? "rgba(16, 185, 129, 0.22)"
+        : b.inSafePause
+          ? "rgba(52, 211, 153, 0.4)"
+          : "rgba(244, 63, 94, 0.28)";
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      if (b.axis === "x") {
-        const cy = b.baseY + b.h * 0.5;
-        ctx.moveTo(b.baseX + b.w * 0.5, cy);
-        ctx.lineTo(b.baseX + b.range + b.w * 0.5, cy);
+      if (b.pattern === "patrol-rect") {
+        const rx = b.rangeX || 48;
+        const ry = b.rangeY || 48;
+        ctx.strokeRect(
+          b.baseX + b.w * 0.5,
+          b.baseY + b.h * 0.5,
+          rx,
+          ry
+        );
       } else {
-        const cx = b.baseX + b.w * 0.5;
-        ctx.moveTo(cx, b.baseY + b.h * 0.5);
-        ctx.lineTo(cx, b.baseY + b.range + b.h * 0.5);
+        ctx.beginPath();
+        if (b.axis === "x") {
+          const cy = b.baseY + b.h * 0.5;
+          ctx.moveTo(b.baseX + b.w * 0.5, cy);
+          ctx.lineTo(b.baseX + b.range + b.w * 0.5, cy);
+        } else {
+          const cx = b.baseX + b.w * 0.5;
+          ctx.moveTo(cx, b.baseY + b.h * 0.5);
+          ctx.lineTo(cx, b.baseY + b.range + b.h * 0.5);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.setLineDash([]);
 
       if (b.disabled) continue;
@@ -3567,14 +3639,18 @@ class LevelSystem {
       ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
       ctx.fillRect(b.x + 3, b.y + 4, b.w, b.h);
 
-      ctx.fillStyle = "#2b1622";
+      ctx.fillStyle = b.inSafePause ? "#152b2a" : "#2b1622";
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.strokeStyle = "rgba(244, 63, 94, 0.85)";
+      ctx.strokeStyle = b.inSafePause
+        ? "rgba(52, 211, 153, 0.85)"
+        : "rgba(244, 63, 94, 0.85)";
       ctx.lineWidth = 1.6;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
 
       // Glowing laser core strip
-      ctx.fillStyle = "rgba(251, 113, 133, 0.78)";
+      ctx.fillStyle = b.inSafePause
+        ? "rgba(110, 231, 183, 0.78)"
+        : "rgba(251, 113, 133, 0.78)";
       if (b.w >= b.h) {
         ctx.fillRect(b.x + 4, b.y + b.h * 0.5 - 2, b.w - 8, 4);
       } else {
