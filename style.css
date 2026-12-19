@@ -202,6 +202,17 @@ body {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.08), 0 18px 45px rgba(0, 0, 0, 0.65);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.canvas-frame.state-caution {
+  border-color: rgba(245, 158, 11, 0.78);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.28), 0 18px 45px rgba(245, 158, 11, 0.14);
+}
+
+.canvas-frame.state-alert {
+  border-color: rgba(239, 68, 68, 0.92);
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.38), 0 18px 50px rgba(239, 68, 68, 0.28);
 }
 
 /* Constrain aspect-ratio box inside both width & height bounds */

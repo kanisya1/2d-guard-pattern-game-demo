@@ -311,12 +311,18 @@ class AudioSystem {
     this.playTone(580, 0.11, "triangle", 0.07, 880);
   }
 
-  playCaution() {
-    this.playTone(420, 0.14, "sawtooth", 0.04, 340);
+  playCaution(level = 0.5) {
+    const freq = 380 + Math.max(0, Math.min(1, level)) * 240;
+    this.playTone(freq, 0.12, "triangle", 0.05, freq + 70);
+  }
+
+  playEvaded() {
+    this.playTone(440, 0.1, "sine", 0.035, 330);
   }
 
   playAlert() {
-    this.playTone(620, 0.28, "sawtooth", 0.08, 220);
+    this.playTone(740, 0.16, "sawtooth", 0.08, 420);
+    setTimeout(() => this.playTone(560, 0.28, "sawtooth", 0.08, 190), 140);
   }
 
   playClear() {
@@ -757,14 +763,25 @@ const CollisionSystem = {
     const dx = targetX - originX;
     const dy = targetY - originY;
     const dist = Math.hypot(dx, dy);
-    if (dist > range) return { visible: false, distance: dist };
+    if (dist > range) {
+      return { visible: false, inCone: false, blockedByObstacle: false, distance: dist, hitPoint: null };
+    }
 
     const angleToTarget = Math.atan2(dy, dx);
     const angleDiff = Math.abs(this.normalizeAngle(angleToTarget - facingAngle));
-    if (angleDiff > fov * 0.5) return { visible: false, distance: dist };
+    if (angleDiff > fov * 0.5) {
+      return { visible: false, inCone: false, blockedByObstacle: false, distance: dist, hitPoint: null };
+    }
 
-    const clearLos = this.hasLineOfSight(originX, originY, targetX, targetY, walls);
-    return { visible: clearLos, distance: dist };
+    const rayHit = this.castVisionRay(originX, originY, angleToTarget, dist, walls);
+    const clearLos = rayHit.distance >= dist - 1.5;
+    return {
+      visible: clearLos,
+      inCone: true,
+      blockedByObstacle: !clearLos,
+      distance: dist,
+      hitPoint: { x: rayHit.x, y: rayHit.y }
+    };
   }
 };
 
@@ -1116,6 +1133,14 @@ class Guard {
     this.idlePhase = 0;
     this.isMoving = false;
     this.obstacleDetected = false;
+    this.activeVisionRange = this.visionRange;
+    this.detectionInfo = {
+      visible: false,
+      inCone: false,
+      blockedByObstacle: false,
+      distance: Infinity,
+      hitPoint: null
+    };
     this.state = GUARD_STATES.PATROL;
     this.suspicion = 0;
     this.visionPolygon = [];
@@ -1197,6 +1222,7 @@ class Guard {
 
     // Check vision cone and physical contact against player (reduced range when hidden or scrambled)
     const activeMaxRange = this.visionRange * visionScale;
+    this.activeVisionRange = activeMaxRange;
     const effectiveRange = player.isHiding ? activeMaxRange * 0.42 : activeMaxRange;
     const coneCheck = CollisionSystem.isPointInVisionCone(
       this.x,
@@ -1208,6 +1234,7 @@ class Guard {
       player.y,
       walls
     );
+    this.detectionInfo = coneCheck;
     const touching = CollisionSystem.circleIntersectsCircle(this, player);
 
     if (touching) {
@@ -1392,27 +1419,72 @@ class Guard {
       8,
       this.renderX,
       this.renderY,
-      this.visionRange
+      this.activeVisionRange
     );
 
     if (this.state === GUARD_STATES.ALERT) {
-      gradient.addColorStop(0, "rgba(239, 68, 68, 0.45)");
-      gradient.addColorStop(1, "rgba(239, 68, 68, 0.08)");
-      ctx.strokeStyle = "rgba(248, 113, 113, 0.7)";
+      gradient.addColorStop(0, "rgba(239, 68, 68, 0.5)");
+      gradient.addColorStop(1, "rgba(239, 68, 68, 0.1)");
+      ctx.strokeStyle = "rgba(248, 113, 113, 0.8)";
     } else if (this.state === GUARD_STATES.SUSPICIOUS) {
-      gradient.addColorStop(0, "rgba(245, 158, 11, 0.40)");
-      gradient.addColorStop(1, "rgba(245, 158, 11, 0.06)");
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.6)";
+      gradient.addColorStop(0, "rgba(245, 158, 11, 0.42)");
+      gradient.addColorStop(1, "rgba(245, 158, 11, 0.08)");
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.68)";
     } else {
-      gradient.addColorStop(0, "rgba(244, 63, 94, 0.24)");
-      gradient.addColorStop(1, "rgba(244, 63, 94, 0.03)");
-      ctx.strokeStyle = "rgba(244, 63, 94, 0.26)";
+      gradient.addColorStop(0, "rgba(244, 63, 94, 0.25)");
+      gradient.addColorStop(1, "rgba(244, 63, 94, 0.04)");
+      ctx.strokeStyle = "rgba(244, 63, 94, 0.34)";
     }
 
     ctx.fillStyle = gradient;
     ctx.fill();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.15;
     ctx.stroke();
+
+    // Visible outer detection range arc
+    ctx.beginPath();
+    ctx.arc(
+      this.renderX,
+      this.renderY,
+      this.activeVisionRange,
+      this.angle - this.fov * 0.5,
+      this.angle + this.fov * 0.5
+    );
+    ctx.strokeStyle =
+      this.state === GUARD_STATES.ALERT
+        ? "rgba(248, 113, 113, 0.5)"
+        : this.state === GUARD_STATES.SUSPICIOUS
+          ? "rgba(251, 191, 36, 0.4)"
+          : "rgba(244, 63, 94, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Line-of-sight feedback ray when player enters detection range
+    if (this.detectionInfo && this.detectionInfo.inCone && this.detectionInfo.hitPoint) {
+      ctx.beginPath();
+      ctx.moveTo(this.renderX, this.renderY);
+      ctx.lineTo(this.detectionInfo.hitPoint.x, this.detectionInfo.hitPoint.y);
+      ctx.strokeStyle = this.detectionInfo.visible
+        ? this.state === GUARD_STATES.ALERT
+          ? "rgba(239, 68, 68, 0.88)"
+          : "rgba(251, 191, 36, 0.8)"
+        : "rgba(16, 185, 129, 0.52)";
+      ctx.lineWidth = this.detectionInfo.visible ? 1.8 : 1.3;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Show obstacle occlusion marker where sightline is blocked
+      if (this.detectionInfo.blockedByObstacle) {
+        ctx.beginPath();
+        ctx.arc(this.detectionInfo.hitPoint.x, this.detectionInfo.hitPoint.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#10b981";
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1485,13 +1557,34 @@ class Guard {
 
     ctx.restore();
 
-    // Suspicion indicator above guard
-    if (this.suspicion > 0.08) {
+    // Alert ring & suspicion progress bar above guard
+    if (this.state === GUARD_STATES.ALERT) {
+      const pulseR = this.radius + 7 + Math.sin(this.idlePhase * 4) * 3;
       ctx.save();
-      ctx.font = "bold 12px Consolas, monospace";
-      ctx.textAlign = "center";
+      ctx.beginPath();
+      ctx.arc(this.renderX, this.renderY, pulseR, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (this.suspicion > 0.05) {
+      ctx.save();
+      const barW = 30;
+      const barH = 4.5;
+      const bx = this.renderX - barW / 2;
+      const by = this.renderY - 25;
+
+      ctx.fillStyle = "rgba(6, 10, 16, 0.88)";
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
       ctx.fillStyle = this.state === GUARD_STATES.ALERT ? "#ef4444" : "#f59e0b";
-      ctx.fillText(this.state === GUARD_STATES.ALERT ? "!" : "?", this.renderX, this.renderY - 24);
+      ctx.fillRect(bx, by, barW * Math.min(1, this.suspicion), barH);
+
+      ctx.font = "bold 13px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = this.state === GUARD_STATES.ALERT ? "#fca5a5" : "#fde047";
+      ctx.fillText(this.state === GUARD_STATES.ALERT ? "!" : "?", this.renderX, by - 4);
       ctx.restore();
     }
   }
@@ -2211,6 +2304,30 @@ class RenderSystem {
     ctx.restore();
   }
 
+  renderAlertEffects(ctx, levels) {
+    let maxSuspicion = 0;
+    let anyAlert = false;
+    for (const guard of levels.guards) {
+      if (guard.suspicion > maxSuspicion) maxSuspicion = guard.suspicion;
+      if (guard.state === GUARD_STATES.ALERT) anyAlert = true;
+    }
+    if (maxSuspicion <= 0.08 && !anyAlert) return;
+
+    const W = GAME_CONFIG.WORLD_WIDTH;
+    const H = GAME_CONFIG.WORLD_HEIGHT;
+    const pulse = 0.72 + 0.28 * Math.sin(levels.pulse * 3);
+    const alpha = anyAlert ? 0.36 * pulse : Math.min(0.24, maxSuspicion * 0.25) * pulse;
+    const rgb = anyAlert ? "239, 68, 68" : "245, 158, 11";
+
+    ctx.save();
+    const grad = ctx.createRadialGradient(W / 2, H / 2, W * 0.28, W / 2, H / 2, W * 0.62);
+    grad.addColorStop(0, `rgba(${rgb}, 0)`);
+    grad.addColorStop(1, `rgba(${rgb}, ${alpha})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
   renderScene(ctx, levels, player, settings, interactTarget = null) {
     this.ensureStaticEnvironment(levels);
 
@@ -2243,7 +2360,7 @@ class RenderSystem {
       guard.renderBody(ctx, this.assets);
     }
 
-    // Expanding interaction / EMP rings
+    // Expanding interaction / alert / EMP rings
     for (const p of this.pulses) {
       const progress = 1 - p.life / p.maxLife;
       const radius = 14 + progress * 95;
@@ -2259,6 +2376,8 @@ class RenderSystem {
     if (settings.dynamicLighting) {
       this.renderLighting(ctx, levels, player);
     }
+
+    this.renderAlertEffects(ctx, levels);
 
     if (interactTarget) {
       this.renderInteractPrompt(ctx, interactTarget);
@@ -2487,6 +2606,8 @@ class GameEngine {
     this.lastFrameTime = 0;
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
+    this.lastMaxGuardState = GUARD_STATES.PATROL;
+    this.maxSuspicion = 0;
     this.activeInteractTarget = null;
     this.confirmResetArmed = false;
   }
@@ -2869,6 +2990,8 @@ class GameEngine {
     this.timer.reset();
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
+    this.lastMaxGuardState = GUARD_STATES.PATROL;
+    this.maxSuspicion = 0;
     this.activeInteractTarget = null;
   }
 
@@ -2995,10 +3118,17 @@ class GameEngine {
     // Update guards & evaluate stealth alert level
     const visionScale = this.sensorScrambleTimer > 0 ? 0.78 : 1;
     let maxGuardState = GUARD_STATES.PATROL;
+    let maxSuspicion = 0;
+    let alertGuard = null;
+
     for (const guard of this.levels.guards) {
       guard.update(dt, this.player, this.levels.colliders, visionScale);
+      if (guard.suspicion > maxSuspicion) {
+        maxSuspicion = guard.suspicion;
+      }
       if (guard.state === GUARD_STATES.ALERT) {
         maxGuardState = GUARD_STATES.ALERT;
+        alertGuard = guard;
       } else if (
         guard.state === GUARD_STATES.SUSPICIOUS &&
         maxGuardState !== GUARD_STATES.ALERT
@@ -3006,11 +3136,20 @@ class GameEngine {
         maxGuardState = GUARD_STATES.SUSPICIOUS;
       }
     }
+    this.maxSuspicion = maxSuspicion;
+
+    if (
+      this.lastMaxGuardState === GUARD_STATES.SUSPICIOUS &&
+      maxGuardState === GUARD_STATES.PATROL
+    ) {
+      this.audio.playEvaded();
+    }
+    this.lastMaxGuardState = maxGuardState;
 
     if (maxGuardState === GUARD_STATES.SUSPICIOUS && this.cautionToneCooldown <= 0) {
       this.scoreSystem.wasDetectedThisSector = true;
-      this.audio.playCaution();
-      this.cautionToneCooldown = 1.1;
+      this.audio.playCaution(maxSuspicion);
+      this.cautionToneCooldown = Math.max(0.45, 1.05 - maxSuspicion * 0.55);
     }
 
     if (maxGuardState === GUARD_STATES.ALERT) {
@@ -3018,6 +3157,9 @@ class GameEngine {
       this.timer.pause();
       this.input.clearMovementInputs();
       this.activeInteractTarget = null;
+      if (alertGuard) {
+        this.renderer.triggerPulse(alertGuard.renderX, alertGuard.renderY, "239, 68, 68");
+      }
       this.audio.playAlert();
       this.showOverlay(GAME_STATES.CAUGHT);
       this.syncHUD(GUARD_STATES.ALERT);
@@ -3091,17 +3233,21 @@ class GameEngine {
     this.dom.btnPause.textContent = this.state === GAME_STATES.PAUSED ? "RESUME" : "PAUSE";
     this.dom.btnPause.disabled = this.state === GAME_STATES.MENU;
 
+    this.canvasFrame.classList.remove("state-caution", "state-alert");
     const badge = this.dom.hudStatus;
     badge.className = "status-badge";
     if (this.state === GAME_STATES.MENU) {
       badge.textContent = "STANDBY";
       badge.classList.add("status-hidden");
     } else if (guardState === GUARD_STATES.ALERT || this.state === GAME_STATES.CAUGHT) {
-      badge.textContent = "ALERT";
+      badge.textContent = "ALERT!";
       badge.classList.add("status-alert");
+      this.canvasFrame.classList.add("state-alert");
     } else if (guardState === GUARD_STATES.SUSPICIOUS) {
-      badge.textContent = "CAUTION";
+      const pct = Math.min(99, Math.round(this.maxSuspicion * 100));
+      badge.textContent = `CAUTION ${pct}%`;
       badge.classList.add("status-caution");
+      this.canvasFrame.classList.add("state-caution");
     } else {
       badge.textContent = this.player.stance;
       badge.classList.add("status-hidden");
