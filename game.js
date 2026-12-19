@@ -43,6 +43,13 @@ const GUARD_STATES = Object.freeze({
   ALERT: "ALERT"
 });
 
+const PLAYER_STANCES = Object.freeze({
+  STANDING: "STANDING",
+  WALKING: "WALKING",
+  CROUCHING: "CROUCHING",
+  HIDING: "HIDING"
+});
+
 /**
  * Loads connected SVG assets from ./assets/ with graceful fallback rendering.
  */
@@ -428,10 +435,13 @@ class InputSystem {
     this.keys = new Set();
     this.touchDirs = new Set();
     this.touchSneak = false;
+    this.crouchToggled = false;
+    this.sneakBtn = null;
     this.listeners = new Map();
   }
 
   bind(touchContainer, sneakBtn) {
+    this.sneakBtn = sneakBtn || null;
     window.addEventListener("keydown", (e) => {
       const code = e.code;
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
@@ -440,6 +450,12 @@ class InputSystem {
       const wasDown = this.keys.has(code);
       this.keys.add(code);
       if (!wasDown) {
+        if (code === "KeyC") {
+          this.crouchToggled = !this.crouchToggled;
+          if (this.sneakBtn) {
+            this.sneakBtn.setAttribute("aria-pressed", String(this.touchSneak || this.crouchToggled));
+          }
+        }
         this.emit("keydown", code);
       }
     });
@@ -477,8 +493,17 @@ class InputSystem {
     if (sneakBtn) {
       sneakBtn.addEventListener("click", () => {
         this.touchSneak = !this.touchSneak;
+        this.crouchToggled = false;
         sneakBtn.setAttribute("aria-pressed", String(this.touchSneak));
       });
+    }
+  }
+
+  resetToggles() {
+    this.touchSneak = false;
+    this.crouchToggled = false;
+    if (this.sneakBtn) {
+      this.sneakBtn.setAttribute("aria-pressed", "false");
     }
   }
 
@@ -513,7 +538,10 @@ class InputSystem {
     }
 
     const sneaking =
-      this.touchSneak || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+      this.touchSneak ||
+      this.crouchToggled ||
+      this.keys.has("ShiftLeft") ||
+      this.keys.has("ShiftRight");
 
     return { x, y, sneaking };
   }
@@ -663,6 +691,7 @@ class Player {
     this.radius = 15;
     this.baseSpeed = 205;
     this.sneakSpeed = 118;
+    this.hideSpeed = 84;
     this.reset(spawn);
   }
 
@@ -676,46 +705,107 @@ class Player {
     this.angle = 0;
     this.isSneaking = false;
     this.isMoving = false;
+    this.isInCover = false;
+    this.isHiding = false;
+    this.stance = PLAYER_STANCES.STANDING;
+    this.crouchBlend = 0;
+    this.walkPhase = 0;
+    this.idlePhase = 0;
     this.noiseRadius = 0;
     this.pulsePhase = 0;
     this.trailTimer = 0;
     this.trail = [];
   }
 
-  update(dt, input, colliders, bounds) {
+  update(dt, input, colliders, bounds, hideZones = []) {
     const move = input.getMovementVector();
     this.isSneaking = move.sneaking;
-    this.isMoving = move.x !== 0 || move.y !== 0;
+    const hasInput = move.x !== 0 || move.y !== 0;
 
-    const speed = this.isSneaking ? this.sneakSpeed : this.baseSpeed;
-    this.vx = move.x * speed;
-    this.vy = move.y * speed;
+    // Determine cover & hiding state before computing target speed
+    this.isInCover = hideZones.some((zone) => CollisionSystem.circleCenterInRect(this, zone));
+    this.isHiding = this.isSneaking && this.isInCover;
+
+    const maxSpeed = this.isHiding
+      ? this.hideSpeed
+      : this.isSneaking
+        ? this.sneakSpeed
+        : this.baseSpeed;
+
+    const targetVx = move.x * maxSpeed;
+    const targetVy = move.y * maxSpeed;
+    const accelRate = hasInput ? 18 : 20;
+    const blend = Math.min(1, dt * accelRate);
+
+    this.vx += (targetVx - this.vx) * blend;
+    this.vy += (targetVy - this.vy) * blend;
+
+    if (!hasInput && Math.hypot(this.vx, this.vy) < 4) {
+      this.vx = 0;
+      this.vy = 0;
+    }
+
+    const currentSpeed = Math.hypot(this.vx, this.vy);
+    this.isMoving = currentSpeed > 8;
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Resolve collisions against walls, obstacles, and world borders.
-    for (const blocker of colliders) {
-      CollisionSystem.resolveCircleRect(this, blocker);
+    // Two-pass collision resolution prevents snagging on wall/obstacle corners
+    for (let pass = 0; pass < 2; pass++) {
+      for (const blocker of colliders) {
+        CollisionSystem.resolveCircleRect(this, blocker);
+      }
     }
+
+    // Enforce explicit playfield movement boundaries inside perimeter walls
     const pad = GAME_CONFIG.WALL_THICKNESS + this.radius;
     this.x = CollisionSystem.clamp(this.x, pad, bounds.width - pad);
     this.y = CollisionSystem.clamp(this.y, pad, bounds.height - pad);
 
-    // Smooth visual interpolation for fluid rendering on high-refresh displays
+    // Re-evaluate cover after boundary/collision clamping
+    this.isInCover = hideZones.some((zone) => CollisionSystem.circleCenterInRect(this, zone));
+    this.isHiding = this.isSneaking && this.isInCover;
+
+    if (this.isHiding) {
+      this.stance = PLAYER_STANCES.HIDING;
+    } else if (this.isSneaking) {
+      this.stance = PLAYER_STANCES.CROUCHING;
+    } else if (this.isMoving) {
+      this.stance = PLAYER_STANCES.WALKING;
+    } else {
+      this.stance = PLAYER_STANCES.STANDING;
+    }
+
+    // Smooth visual interpolation & stance animations
     const lerp = Math.min(1, dt * 28);
     this.renderX += (this.x - this.renderX) * lerp;
     this.renderY += (this.y - this.renderY) * lerp;
 
+    const targetCrouch = this.isSneaking ? 1 : 0;
+    this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 12);
+    this.idlePhase += dt * 3.2;
+
+    if (this.isMoving) {
+      const moveAngle = hasInput ? Math.atan2(move.y, move.x) : Math.atan2(this.vy, this.vx);
+      const diff = CollisionSystem.normalizeAngle(moveAngle - this.angle);
+      this.angle = CollisionSystem.normalizeAngle(this.angle + diff * Math.min(1, dt * 15));
+      this.walkPhase += dt * (currentSpeed * 0.085);
+      this.pulsePhase += dt * (this.isSneaking ? 4 : 8);
+      this.noiseRadius = this.isHiding ? 0 : this.isSneaking ? 34 : 78;
+    } else {
+      this.noiseRadius = Math.max(0, this.noiseRadius - dt * 180);
+    }
+
     // Update stealth motion trail
     this.trailTimer += dt;
-    if (this.isMoving && this.trailTimer >= (this.isSneaking ? 0.09 : 0.05)) {
+    if (this.isMoving && !this.isHiding && this.trailTimer >= (this.isSneaking ? 0.095 : 0.05)) {
       this.trailTimer = 0;
       this.trail.push({
         x: this.renderX,
         y: this.renderY,
-        life: 0.35,
-        maxLife: 0.35,
+        life: 0.34,
+        maxLife: 0.34,
         sneak: this.isSneaking
       });
       if (this.trail.length > 10) this.trail.shift();
@@ -726,24 +816,14 @@ class Player {
         this.trail.splice(i, 1);
       }
     }
-
-    if (this.isMoving) {
-      const targetAngle = Math.atan2(move.y, move.x);
-      const diff = CollisionSystem.normalizeAngle(targetAngle - this.angle);
-      this.angle = CollisionSystem.normalizeAngle(this.angle + diff * Math.min(1, dt * 14));
-      this.pulsePhase += dt * (this.isSneaking ? 4 : 8);
-      this.noiseRadius = this.isSneaking ? 34 : 78;
-    } else {
-      this.noiseRadius = Math.max(0, this.noiseRadius - dt * 180);
-    }
   }
 
   render(ctx, assets) {
     // Render fading movement trail under operative
     for (const node of this.trail) {
-      const alpha = (node.life / node.maxLife) * (node.sneak ? 0.16 : 0.24);
+      const alpha = (node.life / node.maxLife) * (node.sneak ? 0.14 : 0.24);
       ctx.beginPath();
-      ctx.arc(node.x, node.y, node.sneak ? 4 : 5.5, 0, Math.PI * 2);
+      ctx.arc(node.x, node.y, node.sneak ? 3.5 : 5, 0, Math.PI * 2);
       ctx.fillStyle = node.sneak
         ? `rgba(16, 185, 129, ${alpha})`
         : `rgba(34, 211, 238, ${alpha})`;
@@ -753,10 +833,11 @@ class Player {
     ctx.save();
     ctx.translate(this.renderX, this.renderY);
 
-    // Ground contact shadow
+    // Ground contact shadow shrinks slightly when crouched/hidden
+    const shadowScale = 1 - this.crouchBlend * 0.12;
     ctx.beginPath();
-    ctx.ellipse(2, 4, this.radius * 0.95, this.radius * 0.8, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.ellipse(2, 4, this.radius * 0.95 * shadowScale, this.radius * 0.8 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
     ctx.fill();
 
     // Subtle acoustic stealth signature ring
@@ -773,40 +854,122 @@ class Player {
       ctx.setLineDash([]);
     }
 
+    // Protective shadow-cover shimmer ring when hiding
+    if (this.isHiding) {
+      const shieldPulse = 0.55 + 0.35 * Math.sin(this.idlePhase * 2.2);
+      ctx.beginPath();
+      ctx.arc(0, 0, this.radius + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(16, 185, 129, ${shieldPulse})`;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.rotate(this.angle);
 
-    // Subtle forward tactical visor glow
-    const visorGrad = ctx.createRadialGradient(6, 0, 2, 6, 0, 56);
-    visorGrad.addColorStop(0, this.isSneaking ? "rgba(16, 185, 129, 0.26)" : "rgba(34, 211, 238, 0.24)");
-    visorGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 56, -0.38, 0.38);
-    ctx.closePath();
-    ctx.fillStyle = visorGrad;
-    ctx.fill();
-
-    const sprite = assets.get("player");
-    const scale = this.isSneaking ? 0.9 : 1;
-    if (sprite) {
-      const size = this.radius * 2.25 * scale;
-      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-    } else {
+    // Suppressed forward visor beam when hidden, bright tactical beam otherwise
+    if (!this.isHiding) {
+      const beamLen = 58 - this.crouchBlend * 12;
+      const visorGrad = ctx.createRadialGradient(6, 0, 2, 6, 0, beamLen);
+      visorGrad.addColorStop(
+        0,
+        this.isSneaking ? "rgba(16, 185, 129, 0.25)" : "rgba(34, 211, 238, 0.24)"
+      );
+      visorGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius * scale, 0, Math.PI * 2);
-      ctx.fillStyle = this.isSneaking ? "#064e3b" : "#0e7490";
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = "#22d3ee";
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(this.radius * 0.48 * scale, 0, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#10b981";
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, beamLen, -0.36, 0.36);
+      ctx.closePath();
+      ctx.fillStyle = visorGrad;
       ctx.fill();
     }
 
+    // Directional animation offsets (stride swing + breathing)
+    const stride = this.isMoving ? Math.sin(this.walkPhase) : 0;
+    const sway = this.isMoving ? Math.cos(this.walkPhase) * 1.4 : 0;
+    const breathe = this.isMoving ? 0 : Math.sin(this.idlePhase) * 0.025;
+    const scale = 1 - this.crouchBlend * 0.16 + breathe;
+
+    ctx.save();
+    ctx.scale(scale, scale);
+    if (this.isHiding) {
+      ctx.globalAlpha = 0.62;
+    }
+
+    // Animated tactical boots (left & right stride along facing axis)
+    const footRange = this.isSneaking ? 4.2 : 6.5;
+    ctx.fillStyle = "#08141f";
+    ctx.strokeStyle = this.isSneaking ? "#10b981" : "#22d3ee";
+    ctx.lineWidth = 1.25;
+    // Left boot
+    ctx.beginPath();
+    ctx.ellipse(stride * footRange, -7.5, 5.2, 3.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Right boot
+    ctx.beginPath();
+    ctx.ellipse(-stride * footRange, 7.5, 5.2, 3.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flowing stealth cloak / gear pack behind shoulders
+    ctx.beginPath();
+    ctx.moveTo(-4, -11 + sway * 0.4);
+    ctx.quadraticCurveTo(-17 - Math.abs(stride) * 2.5, sway, -4, 11 + sway * 0.4);
+    ctx.closePath();
+    ctx.fillStyle = this.isHiding ? "#052e26" : "#0b2234";
+    ctx.fill();
+    ctx.strokeStyle = this.isSneaking ? "rgba(16, 185, 129, 0.7)" : "rgba(34, 211, 238, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Torso & shoulders (rotates subtly with stride)
+    ctx.save();
+    ctx.rotate(stride * 0.07);
+    const sprite = assets.get("player");
+    if (sprite) {
+      const size = this.radius * 2.15;
+      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, this.radius * 0.92, 0, Math.PI * 2);
+      ctx.fillStyle = this.isSneaking ? "#064e3b" : "#0e7490";
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = this.isSneaking ? "#10b981" : "#22d3ee";
+      ctx.stroke();
+    }
+
+    // Glowing dual stealth goggles + directional facing chevron
+    ctx.fillStyle = this.isHiding ? "#34d399" : this.isSneaking ? "#10b981" : "#67e8f9";
+    ctx.beginPath();
+    ctx.arc(7.5, -3.5, 2.1, 0, Math.PI * 2);
+    ctx.arc(7.5, 3.5, 2.1, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
+
+    // Crisp forward directional indicator chevron
+    ctx.beginPath();
+    ctx.moveTo(this.radius + 4, 0);
+    ctx.lineTo(this.radius - 1, -4);
+    ctx.lineTo(this.radius - 1, 4);
+    ctx.closePath();
+    ctx.fillStyle = this.isSneaking ? "#34d399" : "#22d3ee";
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+
+    // Floating micro-label when hidden in cover
+    if (this.isHiding) {
+      ctx.save();
+      ctx.font = "bold 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#34d399";
+      ctx.fillText("HIDDEN", this.renderX, this.renderY - 23);
+      ctx.restore();
+    }
   }
 }
 
@@ -855,13 +1018,14 @@ class Guard {
   update(dt, player, walls) {
     const target = this.waypoints[this.waypointIndex];
 
-    // Check vision cone and physical contact against player
+    // Check vision cone and physical contact against player (reduced range when player hides in cover)
+    const effectiveRange = player.isHiding ? this.visionRange * 0.42 : this.visionRange;
     const coneCheck = CollisionSystem.isPointInVisionCone(
       this.x,
       this.y,
       this.angle,
       this.fov,
-      this.visionRange,
+      effectiveRange,
       player.x,
       player.y,
       walls
@@ -872,8 +1036,8 @@ class Guard {
       this.suspicion = 1;
       this.state = GUARD_STATES.ALERT;
     } else if (coneCheck.visible) {
-      const proximityFactor = 1.45 - coneCheck.distance / this.visionRange;
-      const sneakMitigation = player.isSneaking ? 0.65 : 1.05;
+      const proximityFactor = 1.45 - coneCheck.distance / effectiveRange;
+      const sneakMitigation = player.isHiding ? 0.45 : player.isSneaking ? 0.65 : 1.05;
       this.suspicion = Math.min(1, this.suspicion + dt * 1.45 * proximityFactor * sneakMitigation);
       this.state = this.suspicion >= 1 ? GUARD_STATES.ALERT : GUARD_STATES.SUSPICIOUS;
 
@@ -1060,6 +1224,11 @@ const LEVEL_DEFINITIONS = [
       { x: 580, y: 460, w: 60, h: 36, kind: "console" },
       { x: 645, y: 65, w: 44, h: 44, kind: "pillar" }
     ],
+    hideZones: [
+      { x: 42, y: 150, w: 68, h: 52 },
+      { x: 300, y: 252, w: 56, h: 54 },
+      { x: 650, y: 446, w: 64, h: 56 }
+    ],
     lights: [
       { x: 84, y: 460, radius: 135, color: "34, 211, 238", intensity: 0.2 },
       { x: 255, y: 74, radius: 145, color: "16, 185, 129", intensity: 0.18 },
@@ -1133,6 +1302,11 @@ const LEVEL_DEFINITIONS = [
       { x: 560, y: 248, w: 54, h: 34, kind: "console" },
       { x: 855, y: 210, w: 44, h: 48, kind: "pillar" }
     ],
+    hideZones: [
+      { x: 192, y: 82, w: 48, h: 54 },
+      { x: 300, y: 344, w: 60, h: 42 },
+      { x: 622, y: 236, w: 56, h: 52 }
+    ],
     lights: [
       { x: 74, y: 74, radius: 130, color: "34, 211, 238", intensity: 0.2 },
       { x: 260, y: 450, radius: 145, color: "16, 185, 129", intensity: 0.18 },
@@ -1203,6 +1377,7 @@ class LevelSystem {
     this.corridors = [];
     this.walls = [];
     this.obstacles = [];
+    this.hideZones = [];
     this.colliders = [];
     this.lights = [];
     this.objectives = [];
@@ -1233,6 +1408,7 @@ class LevelSystem {
     this.corridors = (def.corridors || []).map((c) => ({ ...c }));
     this.walls = [...borderWalls, ...def.walls.map((w) => ({ ...w }))];
     this.obstacles = (def.obstacles || []).map((o) => ({ ...o }));
+    this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
     this.colliders = [...this.walls, ...this.obstacles];
     this.lights = (def.lights || []).map((l) => ({ ...l }));
     this.objectives = def.objectives.map((o) => ({
@@ -1303,6 +1479,34 @@ class LevelSystem {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  renderHideZones(ctx, player) {
+    ctx.save();
+    for (const zone of this.hideZones) {
+      const occupied = player && CollisionSystem.circleCenterInRect(player, zone);
+      const active = occupied && player.isHiding;
+
+      ctx.fillStyle = active
+        ? "rgba(16, 185, 129, 0.16)"
+        : "rgba(3, 7, 14, 0.62)";
+      ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+
+      ctx.strokeStyle = active
+        ? "rgba(52, 211, 153, 0.72)"
+        : "rgba(34, 211, 238, 0.25)";
+      ctx.lineWidth = active ? 1.75 : 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
+      ctx.setLineDash([]);
+
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = active ? "#6ee7b7" : "rgba(148, 163, 184, 0.55)";
+      ctx.fillText(active ? "HIDDEN" : "COVER", zone.x + zone.w / 2, zone.y + zone.h / 2);
+    }
+    ctx.restore();
   }
 
   renderExitZone(ctx) {
@@ -1519,15 +1723,17 @@ class RenderSystem {
       lctx.fill();
     };
 
-    // Operative ambient visibility radius + forward headlamp look pool
-    const playerLightR = player.isSneaking ? 130 : 165;
-    carveLight(player.renderX, player.renderY, playerLightR, 0.96);
-    carveLight(
-      player.renderX + Math.cos(player.angle) * 44,
-      player.renderY + Math.sin(player.angle) * 44,
-      95,
-      0.75
-    );
+    // Operative ambient visibility radius + forward headlamp look pool (dimmed when hiding)
+    const playerLightR = player.isHiding ? 92 : player.isSneaking ? 130 : 165;
+    carveLight(player.renderX, player.renderY, playerLightR, player.isHiding ? 0.76 : 0.96);
+    if (!player.isHiding) {
+      carveLight(
+        player.renderX + Math.cos(player.angle) * 44,
+        player.renderY + Math.sin(player.angle) * 44,
+        95,
+        0.75
+      );
+    }
 
     // Corridor / room overhead lamps
     for (const light of levels.lights) {
@@ -1579,6 +1785,7 @@ class RenderSystem {
       GAME_CONFIG.WORLD_HEIGHT
     );
 
+    levels.renderHideZones(ctx, player);
     levels.renderExitZone(ctx);
 
     if (settings.showPatrolPaths) {
@@ -2177,6 +2384,7 @@ class GameEngine {
   loadSector(index) {
     const levelDef = this.levels.loadLevel(index);
     this.renderer.invalidateCache();
+    this.input.resetToggles();
     this.player.reset(levelDef.playerSpawn);
     for (const guard of this.levels.guards) {
       guard.computeVisionPolygon(this.levels.colliders);
@@ -2252,7 +2460,13 @@ class GameEngine {
       width: GAME_CONFIG.WORLD_WIDTH,
       height: GAME_CONFIG.WORLD_HEIGHT
     };
-    this.player.update(dt, this.input, this.levels.colliders, bounds);
+    this.player.update(
+      dt,
+      this.input,
+      this.levels.colliders,
+      bounds,
+      this.levels.hideZones
+    );
 
     // Check intel objective pickups
     for (const obj of this.levels.objectives) {
@@ -2341,7 +2555,7 @@ class GameEngine {
       badge.textContent = "CAUTION";
       badge.classList.add("status-caution");
     } else {
-      badge.textContent = this.player.isSneaking ? "STEALTH" : "HIDDEN";
+      badge.textContent = this.player.stance;
       badge.classList.add("status-hidden");
     }
   }
