@@ -1314,6 +1314,9 @@ class Guard {
     };
     this.state = GUARD_STATES.PATROL;
     this.suspicion = 0;
+    this.lastSeenX = null;
+    this.lastSeenY = null;
+    this.investigateTimer = 0;
     this.visionPolygon = [];
   }
 
@@ -1444,11 +1447,16 @@ class Guard {
     if (touching) {
       this.suspicion = 1;
       this.state = GUARD_STATES.ALERT;
+      this.lastSeenX = player.x;
+      this.lastSeenY = player.y;
     } else if (coneCheck.visible) {
       const proximityFactor = 1.45 - coneCheck.distance / effectiveRange;
       const sneakMitigation = player.isHiding ? 0.45 : player.isSneaking ? 0.65 : 1.05;
       this.suspicion = Math.min(1, this.suspicion + dt * this.detectionRate * proximityFactor * sneakMitigation);
       this.state = this.suspicion >= 1 ? GUARD_STATES.ALERT : GUARD_STATES.SUSPICIOUS;
+      this.lastSeenX = player.x;
+      this.lastSeenY = player.y;
+      this.investigateTimer = 2.2;
 
       // Smoothly turn toward spotted operative
       const lookAngle = Math.atan2(player.y - this.y, player.x - this.x);
@@ -1459,14 +1467,31 @@ class Guard {
     } else {
       this.suspicion = Math.max(0, this.suspicion - dt * this.suspicionDecay);
       this.state = this.suspicion > 0.12 ? GUARD_STATES.SUSPICIOUS : GUARD_STATES.PATROL;
+      if (this.investigateTimer > 0) {
+        this.investigateTimer = Math.max(0, this.investigateTimer - dt);
+        if (this.investigateTimer === 0) {
+          this.lastSeenX = null;
+          this.lastSeenY = null;
+        }
+      }
     }
 
     // Intelligent waypoint patrol with natural turning, obstacle avoidance, and patrol bounds
     let targetVx = 0;
     let targetVy = 0;
+    let investigating = false;
+    let navTarget = target;
 
     if (this.state !== GUARD_STATES.ALERT && this.waypoints.length > 1) {
-      if (this.pauseTimer > 0) {
+      investigating =
+        this.state === GUARD_STATES.SUSPICIOUS &&
+        !coneCheck.visible &&
+        this.lastSeenX !== null &&
+        this.lastSeenY !== null &&
+        this.investigateTimer > 0;
+      navTarget = investigating ? { x: this.lastSeenX, y: this.lastSeenY } : target;
+
+      if (this.pauseTimer > 0 && !investigating) {
         this.pauseTimer -= dt;
         this.moveRamp = 0;
         this.obstacleDetected = false;
@@ -1482,20 +1507,27 @@ class Guard {
           );
         }
       } else {
-        const dx = target.x - this.x;
-        const dy = target.y - this.y;
+        const dx = navTarget.x - this.x;
+        const dy = navTarget.y - this.y;
         const dist = Math.hypot(dx, dy);
 
         if (dist <= 6) {
-          this.x = target.x;
-          this.y = target.y;
-          this.pauseTimer = this.pauseDuration;
-          this.stuckTimer = 0;
-          this.stuckRetries = 0;
-          this.recoveryTimer = 0;
-          this.lastProgressX = this.x;
-          this.lastProgressY = this.y;
-          this.advanceWaypoint();
+          if (investigating) {
+            this.investigateTimer = 0;
+            this.lastSeenX = null;
+            this.lastSeenY = null;
+            this.pauseTimer = 0.35;
+          } else {
+            this.x = target.x;
+            this.y = target.y;
+            this.pauseTimer = this.pauseDuration;
+            this.stuckTimer = 0;
+            this.stuckRetries = 0;
+            this.recoveryTimer = 0;
+            this.lastProgressX = this.x;
+            this.lastProgressY = this.y;
+            this.advanceWaypoint();
+          }
         } else {
           let desiredAngle = Math.atan2(dy, dx);
           if (this.recoveryTimer > 0) {
@@ -1577,9 +1609,15 @@ class Guard {
           this.stuckRetries += 1;
           if (this.stuckRetries >= 2) {
             this.stuckRetries = 0;
-            this.advanceWaypoint();
+            if (investigating) {
+              this.investigateTimer = 0;
+              this.lastSeenX = null;
+              this.lastSeenY = null;
+            } else {
+              this.advanceWaypoint();
+            }
           } else {
-            const toTarget = Math.atan2(target.y - this.y, target.x - this.x);
+            const toTarget = Math.atan2(navTarget.y - this.y, navTarget.x - this.x);
             this.recoveryAngle = CollisionSystem.normalizeAngle(
               toTarget + (this.stuckRetries % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5)
             );
@@ -2459,103 +2497,51 @@ const LEVEL_DEFINITIONS = [
     ],
     guards: [
       {
-        id: "s4-west-sentinel",
+        id: "s4-west-patrol",
         patrolPattern: "vertical",
-        waypoints: [{ x: 145, y: 130 }, { x: 145, y: 570 }],
-        patrolBounds: { x: 40, y: 80, w: 138, h: 540 },
+        waypoints: [{ x: 142, y: 90 }, { x: 142, y: 550 }],
+        patrolBounds: { x: 40, y: 50, w: 138, h: 550 },
         patrolMode: "pingpong",
-        speed: 104,
-        turnSpeed: 5.2,
-        fov: Math.PI / 3.0,
-        visionRange: 182,
-        detectionRate: 1.55,
-        suspicionDecay: 0.6,
-        pauseDuration: 0.5
-      },
-      {
-        id: "s4-nw-room",
-        patrolPattern: "horizontal",
-        waypoints: [{ x: 255, y: 70 }, { x: 485, y: 70 }],
-        patrolBounds: { x: 230, y: 24, w: 280, h: 180 },
-        patrolMode: "pingpong",
-        speed: 98,
+        speed: 96,
         turnSpeed: 5.1,
         fov: Math.PI / 2.9,
-        visionRange: 174,
-        detectionRate: 1.48,
+        visionRange: 172,
+        detectionRate: 1.45,
         suspicionDecay: 0.62,
-        pauseDuration: 0.5
+        pauseDuration: 0.55
       },
       {
-        id: "s4-south-vault",
+        id: "s4-south-central",
         patrolPattern: "horizontal",
-        waypoints: [{ x: 260, y: 575 }, { x: 760, y: 575 }],
-        patrolBounds: { x: 230, y: 520, w: 570, h: 170 },
+        waypoints: [{ x: 260, y: 648 }, { x: 760, y: 648 }],
+        patrolBounds: { x: 226, y: 520, w: 575, h: 170 },
         patrolMode: "pingpong",
-        speed: 114,
+        speed: 112,
         turnSpeed: 5.4,
         fov: Math.PI / 3.1,
-        visionRange: 188,
-        detectionRate: 1.62,
-        suspicionDecay: 0.56,
-        pauseDuration: 0.45
-      },
-      {
-        id: "s4-hub-loop",
-        patrolPattern: "waypoint-loop",
-        waypoints: [
-          { x: 585, y: 65 },
-          { x: 775, y: 65 },
-          { x: 775, y: 425 },
-          { x: 585, y: 425 }
-        ],
-        patrolBounds: { x: 556, y: 24, w: 256, h: 440 },
-        patrolMode: "loop",
-        speed: 116,
-        turnSpeed: 5.4,
-        fov: Math.PI / 3.0,
-        visionRange: 188,
+        visionRange: 194,
         detectionRate: 1.65,
         suspicionDecay: 0.56,
-        pauseDuration: 0.4
+        pauseDuration: 0.45
       },
       {
         id: "s4-east-command",
-        patrolPattern: "waypoint-pingpong",
+        patrolPattern: "waypoint-loop",
         waypoints: [
-          { x: 890, y: 280 },
-          { x: 1190, y: 280 },
-          { x: 1190, y: 425 },
-          { x: 890, y: 425 }
+          { x: 1030, y: 280 },
+          { x: 1200, y: 280 },
+          { x: 1200, y: 425 },
+          { x: 1030, y: 425 }
         ],
-        patrolBounds: { x: 860, y: 254, w: 380, h: 205 },
-        patrolMode: "pingpong",
-        speed: 120,
-        turnSpeed: 5.5,
-        fov: Math.PI / 3.1,
-        visionRange: 192,
-        detectionRate: 1.72,
-        suspicionDecay: 0.55,
+        patrolBounds: { x: 1005, y: 254, w: 235, h: 205 },
+        patrolMode: "loop",
+        speed: 126,
+        turnSpeed: 5.6,
+        fov: Math.PI / 3.2,
+        visionRange: 216,
+        detectionRate: 1.8,
+        suspicionDecay: 0.52,
         pauseDuration: 0.4
-      },
-      {
-        id: "s4-se-reactor",
-        patrolPattern: "waypoint-pingpong",
-        waypoints: [
-          { x: 890, y: 550 },
-          { x: 1190, y: 550 },
-          { x: 1190, y: 650 },
-          { x: 890, y: 650 }
-        ],
-        patrolBounds: { x: 860, y: 510, w: 380, h: 185 },
-        patrolMode: "pingpong",
-        speed: 112,
-        turnSpeed: 5.3,
-        fov: Math.PI / 3.0,
-        visionRange: 184,
-        detectionRate: 1.6,
-        suspicionDecay: 0.58,
-        pauseDuration: 0.45
       }
     ]
   }
