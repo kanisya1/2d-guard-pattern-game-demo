@@ -1428,7 +1428,12 @@ class Guard {
     // Check vision cone and physical contact against player (closed lockers conceal completely)
     const activeMaxRange = this.visionRange * visionScale;
     this.activeVisionRange = activeMaxRange;
-    const effectiveRange = player.isHiding ? activeMaxRange * 0.42 : activeMaxRange;
+    const effectiveRange = player.isHiding
+      ? activeMaxRange * 0.42
+      : player.isSneaking
+        ? activeMaxRange * 0.84
+        : activeMaxRange;
+    this.effectiveVisionRange = effectiveRange;
     const coneCheck = player.hiddenLocker
       ? { visible: false, inCone: false, blockedByObstacle: false, distance: Infinity, hitPoint: null }
       : CollisionSystem.isPointInVisionCone(
@@ -1906,20 +1911,44 @@ class Guard {
 
     if (this.suspicion > 0.05) {
       ctx.save();
-      const barW = 30;
-      const barH = 4.5;
+      const barW = 32;
+      const barH = 5;
       const bx = this.renderX - barW / 2;
-      const by = this.renderY - 25;
+      const by = this.renderY - 26;
 
-      ctx.fillStyle = "rgba(6, 10, 16, 0.88)";
+      ctx.fillStyle = "rgba(6, 10, 16, 0.9)";
       ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
       ctx.fillStyle = this.state === GUARD_STATES.ALERT ? "#ef4444" : "#f59e0b";
       ctx.fillRect(bx, by, barW * Math.min(1, this.suspicion), barH);
 
-      ctx.font = "bold 13px Consolas, monospace";
+      const pct = Math.min(100, Math.round(this.suspicion * 100));
+      ctx.font = "bold 12px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillStyle = this.state === GUARD_STATES.ALERT ? "#fca5a5" : "#fde047";
-      ctx.fillText(this.state === GUARD_STATES.ALERT ? "!" : "?", this.renderX, by - 4);
+      ctx.fillText(
+        this.state === GUARD_STATES.ALERT ? "! ALERT !" : `? ${pct}%`,
+        this.renderX,
+        by - 4
+      );
+      ctx.restore();
+    }
+
+    // Last-seen investigation marker when guard is checking player's last visible position
+    if (
+      this.state === GUARD_STATES.SUSPICIOUS &&
+      this.lastSeenX !== null &&
+      this.lastSeenY !== null &&
+      this.investigateTimer > 0
+    ) {
+      ctx.save();
+      const r = 8 + Math.sin(this.idlePhase * 4) * 2.5;
+      ctx.beginPath();
+      ctx.arc(this.lastSeenX, this.lastSeenY, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
   }
@@ -2660,9 +2689,9 @@ const LEVEL_DEFINITIONS = [
         speed: 102,
         turnSpeed: 5.2,
         fov: Math.PI / 2.9,
-        visionRange: 180,
-        detectionRate: 1.5,
-        suspicionDecay: 0.58,
+        visionRange: 176,
+        detectionRate: 1.45,
+        suspicionDecay: 0.6,
         pauseDuration: 0.48
       },
       {
@@ -2674,9 +2703,9 @@ const LEVEL_DEFINITIONS = [
         speed: 114,
         turnSpeed: 5.4,
         fov: Math.PI / 3.0,
-        visionRange: 192,
+        visionRange: 196,
         detectionRate: 1.65,
-        suspicionDecay: 0.55,
+        suspicionDecay: 0.56,
         pauseDuration: 0.42
       },
       {
@@ -2688,8 +2717,8 @@ const LEVEL_DEFINITIONS = [
         speed: 120,
         turnSpeed: 5.5,
         fov: Math.PI / 3.1,
-        visionRange: 202,
-        detectionRate: 1.72,
+        visionRange: 210,
+        detectionRate: 1.75,
         suspicionDecay: 0.54,
         pauseDuration: 0.4
       },
@@ -2707,8 +2736,8 @@ const LEVEL_DEFINITIONS = [
         speed: 128,
         turnSpeed: 5.7,
         fov: Math.PI / 3.1,
-        visionRange: 218,
-        detectionRate: 1.82,
+        visionRange: 228,
+        detectionRate: 1.85,
         suspicionDecay: 0.5,
         pauseDuration: 0.35
       }
