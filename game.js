@@ -32,6 +32,7 @@ const GAME_STATES = Object.freeze({
   MENU: "MENU",
   PLAYING: "PLAYING",
   PAUSED: "PAUSED",
+  ESCAPING: "ESCAPING",
   CAUGHT: "CAUGHT",
   LEVEL_COMPLETE: "LEVEL_COMPLETE",
   VICTORY: "VICTORY"
@@ -809,6 +810,8 @@ class Player {
     this.isMoving = false;
     this.isInCover = false;
     this.isHiding = false;
+    this.hiddenLocker = null;
+    this.escapeProgress = 0;
     this.stance = PLAYER_STANCES.STANDING;
     this.crouchBlend = 0;
     this.walkPhase = 0;
@@ -819,13 +822,67 @@ class Player {
     this.trail = [];
   }
 
+  enterLocker(locker) {
+    this.hiddenLocker = locker;
+    this.vx = 0;
+    this.vy = 0;
+    this.isMoving = false;
+    this.isSneaking = true;
+    this.isHiding = true;
+    this.noiseRadius = 0;
+    this.stance = PLAYER_STANCES.HIDING;
+    this.x = locker.x + locker.w / 2;
+    this.y = locker.y + locker.h / 2;
+  }
+
+  exitLocker(colliders, bounds) {
+    if (!this.hiddenLocker) return;
+    const locker = this.hiddenLocker;
+    this.hiddenLocker = null;
+    // Step slightly outside the locker toward open floor
+    const exitX = locker.x + locker.w / 2 + Math.cos(this.angle) * 10;
+    const exitY = locker.y + locker.h / 2 + Math.sin(this.angle) * 10;
+    this.x = exitX;
+    this.y = exitY;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const blocker of colliders) {
+        CollisionSystem.resolveCircleRect(this, blocker);
+      }
+    }
+    const pad = GAME_CONFIG.WALL_THICKNESS + this.radius;
+    this.x = CollisionSystem.clamp(this.x, pad, bounds.width - pad);
+    this.y = CollisionSystem.clamp(this.y, pad, bounds.height - pad);
+  }
+
   update(dt, input, colliders, bounds, hideZones = []) {
+    // Locked safely inside a stealth locker until player interacts to exit
+    if (this.hiddenLocker) {
+      this.vx = 0;
+      this.vy = 0;
+      this.isMoving = false;
+      this.isSneaking = true;
+      this.isInCover = true;
+      this.isHiding = true;
+      this.noiseRadius = 0;
+      this.stance = PLAYER_STANCES.HIDING;
+      this.x = this.hiddenLocker.x + this.hiddenLocker.w / 2;
+      this.y = this.hiddenLocker.y + this.hiddenLocker.h / 2;
+      const lerp = Math.min(1, dt * 24);
+      this.renderX += (this.x - this.renderX) * lerp;
+      this.renderY += (this.y - this.renderY) * lerp;
+      this.crouchBlend += (1 - this.crouchBlend) * Math.min(1, dt * 12);
+      this.idlePhase += dt * 3.2;
+      return;
+    }
+
     const move = input.getMovementVector();
     this.isSneaking = move.sneaking;
     const hasInput = move.x !== 0 || move.y !== 0;
 
     // Determine cover & hiding state before computing target speed
-    this.isInCover = hideZones.some((zone) => CollisionSystem.circleCenterInRect(this, zone));
+    this.isInCover = hideZones.some(
+      (zone) => zone.kind !== "locker" && CollisionSystem.circleCenterInRect(this, zone)
+    );
     this.isHiding = this.isSneaking && this.isInCover;
 
     const maxSpeed = this.isHiding
@@ -866,7 +923,9 @@ class Player {
     this.y = CollisionSystem.clamp(this.y, pad, bounds.height - pad);
 
     // Re-evaluate cover after boundary/collision clamping
-    this.isInCover = hideZones.some((zone) => CollisionSystem.circleCenterInRect(this, zone));
+    this.isInCover = hideZones.some(
+      (zone) => zone.kind !== "locker" && CollisionSystem.circleCenterInRect(this, zone)
+    );
     this.isHiding = this.isSneaking && this.isInCover;
 
     if (this.isHiding) {
@@ -921,6 +980,20 @@ class Player {
   }
 
   render(ctx, assets) {
+    // When concealed inside a closed locker, draw only a subtle stealth presence indicator
+    if (this.hiddenLocker) {
+      ctx.save();
+      const pulse = 0.5 + 0.35 * Math.sin(this.idlePhase * 2);
+      ctx.beginPath();
+      ctx.arc(this.renderX, this.renderY, 10, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(52, 211, 153, ${pulse})`;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     // Render fading movement trail under operative
     for (const node of this.trail) {
       const alpha = (node.life / node.maxLife) * (node.sneak ? 0.14 : 0.24);
@@ -995,7 +1068,11 @@ class Player {
 
     ctx.save();
     ctx.scale(scale, scale);
-    if (this.isHiding) {
+    if (this.escapeProgress > 0) {
+      ctx.globalAlpha = Math.max(0, 1 - this.escapeProgress * 0.9);
+      const lift = -this.escapeProgress * 18;
+      ctx.translate(lift * Math.cos(-this.angle), lift * Math.sin(-this.angle));
+    } else if (this.isHiding) {
       ctx.globalAlpha = 0.62;
     }
 
@@ -1220,22 +1297,24 @@ class Guard {
     const target = this.waypoints[this.waypointIndex];
     this.idlePhase += dt * 2.4;
 
-    // Check vision cone and physical contact against player (reduced range when hidden or scrambled)
+    // Check vision cone and physical contact against player (closed lockers conceal completely)
     const activeMaxRange = this.visionRange * visionScale;
     this.activeVisionRange = activeMaxRange;
     const effectiveRange = player.isHiding ? activeMaxRange * 0.42 : activeMaxRange;
-    const coneCheck = CollisionSystem.isPointInVisionCone(
-      this.x,
-      this.y,
-      this.angle,
-      this.fov,
-      effectiveRange,
-      player.x,
-      player.y,
-      walls
-    );
+    const coneCheck = player.hiddenLocker
+      ? { visible: false, inCone: false, blockedByObstacle: false, distance: Infinity, hitPoint: null }
+      : CollisionSystem.isPointInVisionCone(
+          this.x,
+          this.y,
+          this.angle,
+          this.fov,
+          effectiveRange,
+          player.x,
+          player.y,
+          walls
+        );
     this.detectionInfo = coneCheck;
-    const touching = CollisionSystem.circleIntersectsCircle(this, player);
+    const touching = !player.hiddenLocker && CollisionSystem.circleIntersectsCircle(this, player);
 
     if (touching) {
       this.suspicion = 1;
@@ -1624,10 +1703,10 @@ const LEVEL_DEFINITIONS = [
       { x: 642, y: 60, w: 44, h: 44, kind: "pillar" }
     ],
     hideZones: [
-      { x: 44, y: 150, w: 68, h: 54 },
-      { x: 296, y: 255, w: 56, h: 54 },
-      { x: 420, y: 385, w: 64, h: 48 },
-      { x: 650, y: 446, w: 66, h: 56 }
+      { x: 46, y: 150, w: 62, h: 48, kind: "locker", label: "LOCKER A1" },
+      { x: 296, y: 255, w: 56, h: 54, kind: "cover", label: "COVER" },
+      { x: 420, y: 385, w: 62, h: 48, kind: "locker", label: "LOCKER B2" },
+      { x: 650, y: 446, w: 66, h: 56, kind: "cover", label: "COVER" }
     ],
     lights: [
       { x: 82, y: 458, radius: 145, color: "34, 211, 238", intensity: 0.22 },
@@ -1709,9 +1788,9 @@ const LEVEL_DEFINITIONS = [
       { x: 855, y: 210, w: 44, h: 48, kind: "pillar" }
     ],
     hideZones: [
-      { x: 192, y: 82, w: 48, h: 54 },
-      { x: 300, y: 344, w: 60, h: 42 },
-      { x: 622, y: 236, w: 56, h: 52 }
+      { x: 192, y: 82, w: 48, h: 54, kind: "locker", label: "LOCKER C1" },
+      { x: 300, y: 344, w: 60, h: 42, kind: "cover", label: "COVER" },
+      { x: 622, y: 236, w: 56, h: 52, kind: "locker", label: "LOCKER D2" }
     ],
     lights: [
       { x: 74, y: 74, radius: 130, color: "34, 211, 238", intensity: 0.2 },
@@ -1789,6 +1868,7 @@ class LevelSystem {
     this.objectives = [];
     this.guards = [];
     this.pulse = 0;
+    this.doorOpenProgress = 0;
   }
 
   get totalLevels() {
@@ -1826,6 +1906,7 @@ class LevelSystem {
       collected: false
     }));
     this.guards = def.guards.map((g) => new Guard(g));
+    this.doorOpenProgress = 0;
     return this.current;
   }
 
@@ -1838,7 +1919,36 @@ class LevelSystem {
   }
 
   findInteractTarget(player) {
-    // 1. Prioritize nearby unhacked security console terminals
+    // 0. If currently inside a stealth locker, allow exiting immediately via Interact
+    if (player.hiddenLocker) {
+      const l = player.hiddenLocker;
+      return {
+        type: "locker-exit",
+        target: l,
+        x: l.x + l.w / 2,
+        y: l.y - 14,
+        label: "EXIT LOCKER"
+      };
+    }
+
+    // 1. Nearby interactive stealth locker
+    for (const zone of this.hideZones) {
+      if (zone.kind !== "locker") continue;
+      const cx = CollisionSystem.clamp(player.x, zone.x, zone.x + zone.w);
+      const cy = CollisionSystem.clamp(player.y, zone.y, zone.y + zone.h);
+      const dist = Math.hypot(player.x - cx, player.y - cy);
+      if (dist <= player.radius + 20) {
+        return {
+          type: "locker-enter",
+          target: zone,
+          x: zone.x + zone.w / 2,
+          y: zone.y - 14,
+          label: "ENTER LOCKER"
+        };
+      }
+    }
+
+    // 2. Prioritize nearby unhacked security console terminals
     for (const obs of this.obstacles) {
       if (obs.kind !== "console" || obs.hacked) continue;
       const cx = CollisionSystem.clamp(player.x, obs.x, obs.x + obs.w);
@@ -1855,7 +1965,7 @@ class LevelSystem {
       }
     }
 
-    // 2. Adjacent intel pickup within extended interact reach
+    // 3. Adjacent intel pickup within extended interact reach
     for (const obj of this.objectives) {
       if (obj.collected) continue;
       const dist = Math.hypot(player.x - obj.x, player.y - obj.y);
@@ -1870,8 +1980,9 @@ class LevelSystem {
       }
     }
 
-    // 3. Cover hide zone quick-toggle when standing inside
+    // 4. Cover area quick-toggle when standing inside or beside
     for (const zone of this.hideZones) {
+      if (zone.kind === "locker") continue;
       if (CollisionSystem.circleCenterInRect(player, zone)) {
         return {
           type: "cover",
@@ -1888,6 +1999,8 @@ class LevelSystem {
 
   update(dt) {
     this.pulse += dt * 3;
+    const targetOpen = this.allObjectivesCollected() ? 1 : 0;
+    this.doorOpenProgress += (targetOpen - this.doorOpenProgress) * Math.min(1, dt * 4.5);
   }
 
   renderFloor(ctx) {
@@ -1942,27 +2055,57 @@ class LevelSystem {
   renderHideZones(ctx, player) {
     ctx.save();
     for (const zone of this.hideZones) {
-      const occupied = player && CollisionSystem.circleCenterInRect(player, zone);
-      const active = occupied && player.isHiding;
+      if (zone.kind === "locker") {
+        const occupied = player && player.hiddenLocker === zone;
 
-      ctx.fillStyle = active
-        ? "rgba(16, 185, 129, 0.16)"
-        : "rgba(3, 7, 14, 0.62)";
-      ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+        // Metallic stealth locker cabinet
+        ctx.fillStyle = occupied ? "#0b2e28" : "#121f30";
+        ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
 
-      ctx.strokeStyle = active
-        ? "rgba(52, 211, 153, 0.72)"
-        : "rgba(34, 211, 238, 0.25)";
-      ctx.lineWidth = active ? 1.75 : 1.2;
-      ctx.setLineDash([4, 4]);
-      ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
-      ctx.setLineDash([]);
+        ctx.strokeStyle = occupied ? "#34d399" : "rgba(56, 189, 248, 0.45)";
+        ctx.lineWidth = occupied ? 2 : 1.4;
+        ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
 
-      ctx.font = "bold 9px Consolas, monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = active ? "#6ee7b7" : "rgba(148, 163, 184, 0.55)";
-      ctx.fillText(active ? "HIDDEN" : "COVER", zone.x + zone.w / 2, zone.y + zone.h / 2);
+        // Locker vent slats
+        ctx.fillStyle = occupied ? "rgba(52, 211, 153, 0.35)" : "rgba(148, 163, 184, 0.22)";
+        for (let i = 0; i < 3; i++) {
+          ctx.fillRect(zone.x + 8, zone.y + 8 + i * 5, zone.w - 16, 2);
+        }
+
+        // Status indicator LED
+        ctx.beginPath();
+        ctx.arc(zone.x + zone.w - 9, zone.y + zone.h - 9, 3, 0, Math.PI * 2);
+        ctx.fillStyle = occupied ? "#10b981" : "#22d3ee";
+        ctx.fill();
+
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = occupied ? "#6ee7b7" : "#94a3b8";
+        ctx.fillText(occupied ? "HIDDEN" : "LOCKER", zone.x + zone.w / 2, zone.y + zone.h - 12);
+      } else {
+        const occupied = player && CollisionSystem.circleCenterInRect(player, zone);
+        const active = occupied && player.isHiding;
+
+        ctx.fillStyle = active
+          ? "rgba(16, 185, 129, 0.16)"
+          : "rgba(3, 7, 14, 0.62)";
+        ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+
+        ctx.strokeStyle = active
+          ? "rgba(52, 211, 153, 0.72)"
+          : "rgba(34, 211, 238, 0.25)";
+        ctx.lineWidth = active ? 1.75 : 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
+        ctx.setLineDash([]);
+
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = active ? "#6ee7b7" : "rgba(148, 163, 184, 0.55)";
+        ctx.fillText(active ? "HIDDEN" : "COVER", zone.x + zone.w / 2, zone.y + zone.h / 2);
+      }
     }
     ctx.restore();
   }
@@ -1994,31 +2137,42 @@ class LevelSystem {
     const glow = 0.55 + 0.25 * Math.sin(this.pulse * 1.5);
     const cx = exit.x + exit.w / 2;
     const cy = exit.y + exit.h / 2;
+    const openFrac = CollisionSystem.clamp(this.doorOpenProgress, 0, 1);
 
     ctx.save();
+    // Door floor threshold
     ctx.fillStyle = unlocked
-      ? `rgba(16, 185, 129, ${0.18 + 0.08 * Math.sin(this.pulse)})`
-      : "rgba(100, 116, 139, 0.09)";
+      ? `rgba(16, 185, 129, ${0.2 + 0.08 * Math.sin(this.pulse)})`
+      : "rgba(30, 41, 59, 0.55)";
+    ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
+
+    // Animated sliding double security doors (open outward when objective complete)
+    const halfW = exit.w / 2;
+    const slideOffset = openFrac * (halfW - 6);
+    const panelW = Math.max(4, halfW - slideOffset);
+    ctx.fillStyle = unlocked ? "rgba(16, 185, 129, 0.26)" : "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(exit.x + 1, exit.y + 1, panelW, exit.h - 2);
+    ctx.fillRect(exit.x + exit.w - panelW - 1, exit.y + 1, panelW, exit.h - 2);
+
     ctx.strokeStyle = unlocked
       ? `rgba(52, 211, 153, ${glow})`
-      : "rgba(148, 163, 184, 0.36)";
+      : "rgba(245, 158, 11, 0.45)";
     ctx.lineWidth = 2;
-    ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
     ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
 
-    // Animated exit portal ring inside extraction pad
+    // Animated exit portal ring inside open door
     const ringRadius = 18 + Math.sin(this.pulse * 1.6) * 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = unlocked ? "rgba(52, 211, 153, 0.72)" : "rgba(148, 163, 184, 0.24)";
+    ctx.strokeStyle = unlocked ? "rgba(52, 211, 153, 0.8)" : "rgba(245, 158, 11, 0.28)";
     ctx.lineWidth = 1.75;
     ctx.setLineDash([6, 4]);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Corner bracket accents for extraction pad
+    // Corner bracket accents for extraction door
     const b = 10;
-    ctx.strokeStyle = unlocked ? "#34d399" : "#64748b";
+    ctx.strokeStyle = unlocked ? "#34d399" : "#f59e0b";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(exit.x, exit.y + b);
@@ -2035,11 +2189,68 @@ class LevelSystem {
     ctx.lineTo(exit.x + exit.w, exit.y + exit.h - b);
     ctx.stroke();
 
-    ctx.font = "bold 11px Consolas, monospace";
+    // Door label & overhead status banner
+    ctx.font = "bold 10px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = unlocked ? "#6ee7b7" : "#94a3b8";
-    ctx.fillText(unlocked ? "EXIT" : "LOCKED", cx, cy);
+    ctx.fillStyle = unlocked ? "#6ee7b7" : "#fbbf24";
+    ctx.fillText(unlocked ? "EXIT OPEN" : "DOOR LOCKED", cx, cy);
+    ctx.restore();
+  }
+
+  renderExitIndicator(ctx, player) {
+    const exit = this.current.exitZone;
+    const ex = exit.x + exit.w / 2;
+    const ey = exit.y + exit.h / 2;
+    const unlocked = this.allObjectivesCollected();
+    const collected = this.collectedCount();
+    const total = this.objectives.length;
+
+    // Top-center objective / exit door status beacon
+    ctx.save();
+    const label = unlocked
+      ? "EXIT DOOR OPEN // PROCEED TO EXIT"
+      : `EXIT LOCKED // COLLECT INTEL (${collected}/${total})`;
+    ctx.font = "bold 11px Consolas, monospace";
+    const textW = ctx.measureText(label).width;
+    const pillW = textW + 28;
+    const pillH = 22;
+    const px = (GAME_CONFIG.WORLD_WIDTH - pillW) / 2;
+    const py = 22;
+
+    ctx.fillStyle = "rgba(6, 11, 18, 0.86)";
+    ctx.strokeStyle = unlocked ? "rgba(16, 185, 129, 0.85)" : "rgba(245, 158, 11, 0.55)";
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(px, py, pillW, pillH);
+    ctx.strokeRect(px, py, pillW, pillH);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = unlocked ? "#6ee7b7" : "#fde047";
+    ctx.fillText(label, GAME_CONFIG.WORLD_WIDTH / 2, py + pillH / 2 + 0.5);
+
+    // Directional compass arrow around player pointing toward the open exit door
+    if (unlocked && player) {
+      const dx = ex - player.renderX;
+      const dy = ey - player.renderY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 55) {
+        const dirAngle = Math.atan2(dy, dx);
+        const orbitR = 30;
+        const ax = player.renderX + Math.cos(dirAngle) * orbitR;
+        const ay = player.renderY + Math.sin(dirAngle) * orbitR;
+        ctx.translate(ax, ay);
+        ctx.rotate(dirAngle);
+        ctx.beginPath();
+        ctx.moveTo(7, 0);
+        ctx.lineTo(-4, -4.5);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-4, 4.5);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(52, 211, 153, ${0.65 + 0.3 * Math.sin(this.pulse * 2)})`;
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
@@ -2328,7 +2539,48 @@ class RenderSystem {
     ctx.restore();
   }
 
-  renderScene(ctx, levels, player, settings, interactTarget = null) {
+  renderEscapeEffects(ctx, levels, player) {
+    if (!player || player.escapeProgress <= 0) return;
+    const p = Math.min(1, player.escapeProgress);
+    const exit = levels.current.exitZone;
+    const cx = exit.x + exit.w / 2;
+    const cy = exit.y + exit.h / 2;
+
+    ctx.save();
+    // Vertical emerald extraction beam
+    const beamW = (1 - p * 0.45) * 46;
+    const beamGrad = ctx.createLinearGradient(cx, cy - 160, cx, cy + 25);
+    beamGrad.addColorStop(0, "rgba(16, 185, 129, 0)");
+    beamGrad.addColorStop(0.5, `rgba(52, 211, 153, ${0.42 * (1 - p * 0.5)})`);
+    beamGrad.addColorStop(1, `rgba(16, 185, 129, ${0.65 * (1 - p * 0.6)})`);
+    ctx.fillStyle = beamGrad;
+    ctx.fillRect(cx - beamW / 2, cy - 160, beamW, 185);
+
+    // Expanding extraction rings
+    for (let i = 0; i < 2; i++) {
+      const ringP = (p + i * 0.35) % 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14 + ringP * 54, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(110, 231, 183, ${(1 - ringP) * 0.85})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+
+    // Extraction confirmation banner
+    ctx.font = "bold 14px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(6, 12, 20, 0.85)";
+    ctx.fillRect(GAME_CONFIG.WORLD_WIDTH / 2 - 120, GAME_CONFIG.WORLD_HEIGHT / 2 - 18, 240, 36);
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(GAME_CONFIG.WORLD_WIDTH / 2 - 120, GAME_CONFIG.WORLD_HEIGHT / 2 - 18, 240, 36);
+    ctx.fillStyle = "#6ee7b7";
+    ctx.fillText("ESCAPE SUCCESSFUL!", GAME_CONFIG.WORLD_WIDTH / 2, GAME_CONFIG.WORLD_HEIGHT / 2 + 1);
+    ctx.restore();
+  }
+
+  renderScene(ctx, levels, player, settings, interactTarget = null, showExitIndicator = false) {
     this.ensureStaticEnvironment(levels);
 
     // Blit cached floor, corridors, walls, and obstacles in a single draw call
@@ -2378,6 +2630,11 @@ class RenderSystem {
     }
 
     this.renderAlertEffects(ctx, levels);
+    this.renderEscapeEffects(ctx, levels, player);
+
+    if (showExitIndicator) {
+      levels.renderExitIndicator(ctx, player);
+    }
 
     if (interactTarget) {
       this.renderInteractPrompt(ctx, interactTarget);
@@ -2608,6 +2865,7 @@ class GameEngine {
     this.sensorScrambleTimer = 0;
     this.lastMaxGuardState = GUARD_STATES.PATROL;
     this.maxSuspicion = 0;
+    this.escapeTimer = 0;
     this.activeInteractTarget = null;
     this.confirmResetArmed = false;
   }
@@ -2811,10 +3069,19 @@ class GameEngine {
       } else if (code === "KeyP" || code === "Space") {
         if (this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.PAUSED) {
           this.togglePause();
-        } else if (this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.MENU) {
+        } else if (
+          this.state !== GAME_STATES.PLAYING &&
+          this.state !== GAME_STATES.MENU &&
+          this.state !== GAME_STATES.ESCAPING
+        ) {
           this.handlePrimaryAction();
         }
-      } else if (code === "Enter" && this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.MENU) {
+      } else if (
+        code === "Enter" &&
+        this.state !== GAME_STATES.PLAYING &&
+        this.state !== GAME_STATES.MENU &&
+        this.state !== GAME_STATES.ESCAPING
+      ) {
         this.handlePrimaryAction();
       } else if (code === "KeyR" && this.state !== GAME_STATES.MENU) {
         this.restartSector();
@@ -2992,6 +3259,7 @@ class GameEngine {
     this.sensorScrambleTimer = 0;
     this.lastMaxGuardState = GUARD_STATES.PATROL;
     this.maxSuspicion = 0;
+    this.escapeTimer = 0;
     this.activeInteractTarget = null;
   }
 
@@ -3043,7 +3311,22 @@ class GameEngine {
     const action = this.levels.findInteractTarget(this.player);
     if (!action) return;
 
-    if (action.type === "terminal") {
+    if (action.type === "locker-enter") {
+      this.player.enterLocker(action.target);
+      this.renderer.triggerPulse(
+        action.target.x + action.target.w / 2,
+        action.target.y + action.target.h / 2,
+        "16, 185, 129"
+      );
+      this.audio.playMenuClick();
+    } else if (action.type === "locker-exit") {
+      const bounds = {
+        width: GAME_CONFIG.WORLD_WIDTH,
+        height: GAME_CONFIG.WORLD_HEIGHT
+      };
+      this.player.exitLocker(this.levels.colliders, bounds);
+      this.audio.playMenuClick();
+    } else if (action.type === "terminal") {
       action.target.hacked = true;
       this.renderer.invalidateCache();
       this.renderer.triggerPulse(
@@ -3063,6 +3346,8 @@ class GameEngine {
       this.input.toggleCrouch();
       this.audio.playMenuClick();
     }
+    this.activeInteractTarget = this.levels.findInteractTarget(this.player);
+    this.syncControlIndicators();
     this.syncHUD();
   }
 
@@ -3083,6 +3368,28 @@ class GameEngine {
     if (this.state === GAME_STATES.MENU && this.menuView === "home") {
       this.menuPreview.updateAndRender(dt);
     }
+
+    // Play smooth escape sequence before showing level-complete / victory overlay
+    if (this.state === GAME_STATES.ESCAPING) {
+      this.escapeTimer += dt;
+      const duration = 1.1;
+      const progress = Math.min(1, this.escapeTimer / duration);
+      this.player.escapeProgress = progress;
+      const exit = this.levels.current.exitZone;
+      const ex = exit.x + exit.w / 2;
+      const ey = exit.y + exit.h / 2;
+      this.player.renderX += (ex - this.player.renderX) * Math.min(1, dt * 10);
+      this.player.renderY += (ey - this.player.renderY) * Math.min(1, dt * 10);
+
+      if (this.escapeTimer >= duration) {
+        const isFinalSector = this.levels.currentIndex >= this.levels.totalLevels - 1;
+        this.state = isFinalSector ? GAME_STATES.VICTORY : GAME_STATES.LEVEL_COMPLETE;
+        this.showOverlay(this.state);
+        this.syncHUD();
+      }
+      return;
+    }
+
     if (this.state !== GAME_STATES.PLAYING) {
       this.activeInteractTarget = null;
       this.syncControlIndicators();
@@ -3166,7 +3473,7 @@ class GameEngine {
       return;
     }
 
-    // Check extraction completion
+    // Check extraction completion (triggers escape animation before overlay)
     if (
       this.levels.allObjectivesCollected() &&
       CollisionSystem.circleCenterInRect(this.player, this.levels.current.exitZone)
@@ -3179,11 +3486,15 @@ class GameEngine {
         this.levels.current.parTime,
         this.levels.current.id
       );
+      const exit = this.levels.current.exitZone;
+      this.renderer.triggerPulse(exit.x + exit.w / 2, exit.y + exit.h / 2, "16, 185, 129");
       this.audio.playClear();
-
-      const isFinalSector = this.levels.currentIndex >= this.levels.totalLevels - 1;
-      this.state = isFinalSector ? GAME_STATES.VICTORY : GAME_STATES.LEVEL_COMPLETE;
-      this.showOverlay(this.state);
+      this.escapeTimer = 0;
+      this.player.escapeProgress = 0.01;
+      this.state = GAME_STATES.ESCAPING;
+      this.syncControlIndicators();
+      this.syncHUD(GUARD_STATES.PATROL);
+      return;
     }
 
     this.activeInteractTarget =
@@ -3212,12 +3523,15 @@ class GameEngine {
   }
 
   render() {
+    const showExitIndicator =
+      this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.ESCAPING;
     this.renderer.renderScene(
       this.ctx,
       this.levels,
       this.player,
       this.settings.data,
-      this.activeInteractTarget
+      this.activeInteractTarget,
+      showExitIndicator
     );
   }
 
@@ -3238,6 +3552,9 @@ class GameEngine {
     badge.className = "status-badge";
     if (this.state === GAME_STATES.MENU) {
       badge.textContent = "STANDBY";
+      badge.classList.add("status-hidden");
+    } else if (this.state === GAME_STATES.ESCAPING) {
+      badge.textContent = "ESCAPING";
       badge.classList.add("status-hidden");
     } else if (guardState === GUARD_STATES.ALERT || this.state === GAME_STATES.CAUGHT) {
       badge.textContent = "ALERT!";
