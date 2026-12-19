@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Security Guard Top-Down Sprite (facing right = +X) -->
+  <circle cx="32" cy="32" r="22" fill="#2a1218" stroke="#f43f5e" stroke-width="3"/>
+  <path d="M18 16 L44 32 L18 48 Z" fill="#4c1d24" stroke="#fb7185" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="34" y="22" width="14" height="20" rx="5" fill="#1f1116" stroke="#fda4af" stroke-width="2"/>
+  <rect x="43" y="26" width="5" height="12" rx="2" fill="#f59e0b"/>
+</svg>

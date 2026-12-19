@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#06090f" />
+  <title>GUARD PATTERN: STEALTH G0329</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Tactical Top HUD -->
+    <header class="hud-bar" aria-label="Mission HUD">
+      <div class="hud-brand">
+        <img src="assets/favicon.svg" alt="" class="brand-icon" width="28" height="28" />
+        <div class="brand-text">
+          <span class="brand-code">G0329 // TACTICAL STEALTH</span>
+          <h1 class="brand-title">GUARD PATTERN: STEALTH</h1>
+        </div>
+      </div>
+
+      <div class="hud-metrics" role="status" aria-live="polite">
+        <div class="metric-pill">
+          <span class="metric-label">SECTOR</span>
+          <span class="metric-value" id="hudLevel">01 / 02</span>
+        </div>
+        <div class="metric-pill">
+          <span class="metric-label">INTEL</span>
+          <span class="metric-value" id="hudIntel">0 / 3</span>
+        </div>
+        <div class="metric-pill">
+          <span class="metric-label">SCORE</span>
+          <span class="metric-value" id="hudScore">0000</span>
+        </div>
+        <div class="metric-pill">
+          <span class="metric-label">TIME</span>
+          <span class="metric-value" id="hudTimer">00:00.0</span>
+        </div>
+        <div class="status-badge status-hidden" id="hudStatus">HIDDEN</div>
+      </div>
+
+      <div class="hud-actions">
+        <button type="button" class="hud-btn" id="btnPause" aria-label="Pause or resume game" title="Pause (P)">
+          PAUSE
+        </button>
+        <button type="button" class="hud-btn" id="btnRestart" aria-label="Restart current sector" title="Restart (R)">
+          RESET
+        </button>
+        <button type="button" class="hud-btn" id="btnAudio" aria-pressed="true" aria-label="Toggle sound effects" title="Toggle Audio (M)">
+          SFX: ON
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Playfield Stage -->
+    <main class="stage-area">
+      <div class="canvas-frame">
+        <canvas
+          id="gameCanvas"
+          width="960"
+          height="540"
+          aria-label="Guard Pattern Stealth G0329 Game Canvas"
+        ></canvas>
+
+        <!-- Interactive State Overlay -->
+        <section class="stage-overlay" id="gameOverlay" aria-live="polite">
+          <div class="overlay-card">
+            <p class="overlay-eyebrow" id="overlayEyebrow">OPERATION G0329 // BRIEFING</p>
+            <h2 class="overlay-title" id="overlayTitle">GUARD PATTERN: STEALTH</h2>
+            <p class="overlay-message" id="overlayMessage">
+              Infiltrate the facility, collect all encrypted intel cores, and reach the extraction zone without entering guard vision cones.
+            </p>
+            <div class="overlay-stats" id="overlayStats" hidden>
+              <div class="stat-box">
+                <span class="stat-label">SCORE</span>
+                <span class="stat-value" id="overlayScore">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">TIME</span>
+                <span class="stat-value" id="overlayTime">00:00.0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">BEST</span>
+                <span class="stat-value" id="overlayBest">0</span>
+              </div>
+            </div>
+            <div class="overlay-actions">
+              <button type="button" class="primary-btn" id="btnPrimaryAction">DEPLOY OPERATIVE</button>
+              <button type="button" class="secondary-btn" id="btnSecondaryAction" hidden>RESTART SECTOR</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Responsive Mobile Touch Controls -->
+    <section class="touch-controls" id="touchControls" aria-label="Touch Controls">
+      <div class="dpad" role="group" aria-label="Directional movement pad">
+        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Move Up">&#9650;</button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Move Left">&#9664;</button>
+        <span class="dpad-center" aria-hidden="true"></span>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Move Right">&#9654;</button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Move Down">&#9660;</button>
+      </div>
+
+      <div class="touch-action-cluster">
+        <button type="button" class="action-pad-btn" id="btnTouchSneak" aria-pressed="false">
+          SNEAK
+        </button>
+        <button type="button" class="action-pad-btn action-pad-muted" id="btnTouchPause">
+          PAUSE
+        </button>
+      </div>
+    </section>
+
+    <!-- Desktop Control Legend -->
+    <footer class="controls-footer">
+      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+      <span><kbd>Shift</kbd> Sneak</span>
+      <span><kbd>P</kbd> / <kbd>Space</kbd> Pause</span>
+      <span><kbd>R</kbd> Restart</span>
+      <span><kbd>M</kbd> Audio</span>
+    </footer>
+  </div>
+
+  <script src="game.js" defer></script>
+</body>
+</html>

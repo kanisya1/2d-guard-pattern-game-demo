@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Stealth Operative Top-Down Sprite (facing right = +X) -->
+  <circle cx="32" cy="32" r="22" fill="#0b1f2c" stroke="#22d3ee" stroke-width="3"/>
+  <path d="M24 14 L42 32 L24 50 L28 32 Z" fill="#164e63" stroke="#67e8f9" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="34" y="21" width="14" height="22" rx="6" fill="#083344" stroke="#22d3ee" stroke-width="2"/>
+  <circle cx="42" cy="27" r="3" fill="#10b981"/>
+  <circle cx="42" cy="37" r="3" fill="#10b981"/>
+</svg>
