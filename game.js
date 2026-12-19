@@ -2550,6 +2550,7 @@ const LEVEL_DEFINITIONS = [
     id: 5,
     code: "SECTOR 05",
     name: "APEX CORE",
+    theme: "apex",
     parTime: 95,
     timeLimit: 135,
     requireAllKeys: true,
@@ -2558,6 +2559,16 @@ const LEVEL_DEFINITIONS = [
     worldHeight: 720,
     playerSpawn: { x: 80, y: 360 },
     exitZone: { x: 1170, y: 325, w: 70, h: 70 },
+    zoneLabels: [
+      { text: "ZONE A // AIRLOCK", x: 104, y: 52 },
+      { text: "ZONE B // NORTH LAB", x: 394, y: 52 },
+      { text: "ZONE C // MID CORRIDOR", x: 394, y: 282 },
+      { text: "ZONE D // SOUTH VAULT", x: 394, y: 534 },
+      { text: "ZONE E // REACTOR CORE", x: 744, y: 52 },
+      { text: "ZONE F // LASER WING N", x: 1089, y: 52 },
+      { text: "ZONE G // EXTRACTION", x: 1089, y: 312 },
+      { text: "ZONE H // LASER WING S", x: 1089, y: 504 }
+    ],
     corridors: [
       { x: 34, y: 34, w: 140, h: 652 },
       { x: 234, y: 34, w: 320, h: 170 },
@@ -2595,23 +2606,33 @@ const LEVEL_DEFINITIONS = [
     ],
     obstacles: [
       { x: 72, y: 180, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 72, y: 494, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 260, y: 74, w: 46, h: 42, kind: "console", disablesBarrier: "barrier-5a" },
       { x: 360, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 472, y: 575, w: 46, h: 46, kind: "crate", pushable: true },
       { x: 715, y: 335, w: 48, h: 48, kind: "pillar" },
-      { x: 710, y: 580, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-5b" }
+      { x: 710, y: 580, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-5b" },
+      { x: 1010, y: 92, w: 46, h: 46, kind: "pillar" },
+      { x: 1010, y: 572, w: 46, h: 46, kind: "pillar" }
     ],
     hideZones: [
       { x: 46, y: 540, w: 62, h: 48, kind: "locker", label: "LOCKER 5A" },
       { x: 256, y: 135, w: 58, h: 50, kind: "cover", label: "COVER" },
       { x: 480, y: 335, w: 62, h: 48, kind: "locker", label: "LOCKER 5B" },
+      { x: 256, y: 540, w: 58, h: 50, kind: "cover", label: "COVER" },
       { x: 635, y: 250, w: 58, h: 50, kind: "cover", label: "COVER" },
+      { x: 790, y: 250, w: 62, h: 48, kind: "locker", label: "LOCKER 5D" },
       { x: 960, y: 120, w: 62, h: 48, kind: "locker", label: "LOCKER 5C" },
       { x: 960, y: 540, w: 58, h: 50, kind: "cover", label: "COVER" }
     ],
     lights: [
       { x: 80, y: 360, radius: 165, color: "34, 211, 238", intensity: 0.22 },
-      { x: 390, y: 110, radius: 170, color: "245, 158, 11", intensity: 0.18 },
-      { x: 740, y: 360, radius: 185, color: "56, 189, 248", intensity: 0.2 },
-      { x: 1205, y: 360, radius: 175, color: "16, 185, 129", intensity: 0.24 }
+      { x: 390, y: 110, radius: 175, color: "245, 158, 11", intensity: 0.2 },
+      { x: 390, y: 605, radius: 165, color: "56, 189, 248", intensity: 0.18 },
+      { x: 740, y: 360, radius: 220, color: "167, 139, 250", intensity: 0.24 },
+      { x: 1100, y: 120, radius: 170, color: "244, 63, 94", intensity: 0.16 },
+      { x: 1100, y: 600, radius: 170, color: "192, 132, 252", intensity: 0.18 },
+      { x: 1205, y: 360, radius: 185, color: "16, 185, 129", intensity: 0.26 }
     ],
     objectives: [
       { id: "intel-1", x: 100, y: 80 },
@@ -3035,12 +3056,13 @@ class LevelSystem {
     const W = this.worldWidth;
     const H = this.worldHeight;
     const step = GAME_CONFIG.GRID_SIZE;
+    const isApex = Boolean(this.current && this.current.theme === "apex");
 
-    ctx.fillStyle = "#060a11";
+    ctx.fillStyle = isApex ? "#080712" : "#060a11";
     ctx.fillRect(0, 0, W, H);
 
     // Subtle tactical blueprint grid
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.05)";
+    ctx.strokeStyle = isApex ? "rgba(167, 139, 250, 0.065)" : "rgba(34, 211, 238, 0.05)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = step; x < W; x += step) {
@@ -3055,9 +3077,9 @@ class LevelSystem {
 
     // Recessed corridor plates & walkway trim
     for (const cor of this.corridors) {
-      ctx.fillStyle = "rgba(15, 25, 39, 0.58)";
+      ctx.fillStyle = isApex ? "rgba(24, 18, 46, 0.62)" : "rgba(15, 25, 39, 0.58)";
       ctx.fillRect(cor.x, cor.y, cor.w, cor.h);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.09)";
+      ctx.strokeStyle = isApex ? "rgba(192, 132, 252, 0.16)" : "rgba(34, 211, 238, 0.09)";
       ctx.lineWidth = 1;
       ctx.strokeRect(cor.x + 0.5, cor.y + 0.5, cor.w - 1, cor.h - 1);
 
@@ -3370,7 +3392,33 @@ class LevelSystem {
   }
 
   renderWalls(ctx) {
+    const isApex = Boolean(this.current && this.current.theme === "apex");
     ctx.save();
+    // Subtle reactor core ring & zone labels for Level 5 unique atmosphere
+    if (isApex) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(167, 139, 250, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(739, 359, 68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.12)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(739, 359, 96, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (this.current && Array.isArray(this.current.zoneLabels)) {
+        ctx.font = "bold 10px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(196, 181, 253, 0.42)";
+        for (const zl of this.current.zoneLabels) {
+          ctx.fillText(zl.text, zl.x, zl.y);
+        }
+      }
+      ctx.restore();
+    }
+
     // Drop shadows first so walls sit crisply above floor
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     for (const wall of this.walls) {
@@ -3379,13 +3427,13 @@ class LevelSystem {
 
     for (const wall of this.walls) {
       const grad = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.h);
-      grad.addColorStop(0, "#1a283b");
-      grad.addColorStop(1, "#101927");
+      grad.addColorStop(0, isApex ? "#21183a" : "#1a283b");
+      grad.addColorStop(1, isApex ? "#120e22" : "#101927");
       ctx.fillStyle = grad;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
       // Inner structural bevel & crisp collision boundary outline
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.34)";
+      ctx.strokeStyle = isApex ? "rgba(167, 139, 250, 0.42)" : "rgba(34, 211, 238, 0.34)";
       ctx.lineWidth = 1.25;
       ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
 
