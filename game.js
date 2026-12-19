@@ -26,6 +26,7 @@ const GAME_CONFIG = Object.freeze({
   SETTINGS_KEY: "guard_pattern_g0329_settings",
   CLEARED_SECTORS_KEY: "guard_pattern_g0329_cleared_sectors",
   UNLOCKED_LEVEL_KEY: "guard_pattern_g0329_unlocked_level",
+  OBJECTIVE_PROGRESS_KEY: "guard_pattern_g0329_sector_progress",
   MAX_DT: 0.05
 });
 
@@ -2677,7 +2678,7 @@ class LevelSystem {
     }));
     this.keys = (def.keys || []).map((k) => ({
       ...k,
-      radius: 13,
+      radius: 16,
       collected: false
     }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
@@ -2696,6 +2697,10 @@ class LevelSystem {
 
   collectedCount() {
     return this.objectives.filter((o) => o.collected).length;
+  }
+
+  collectedKeyCount() {
+    return this.keys.filter((k) => k.collected).length;
   }
 
   activatedSwitchCount() {
@@ -4215,6 +4220,8 @@ class GameEngine {
     this.dom = {
       hudLevel: document.getElementById("hudLevel"),
       hudIntel: document.getElementById("hudIntel"),
+      hudKeysPill: document.getElementById("hudKeysPill"),
+      hudKeys: document.getElementById("hudKeys"),
       hudScore: document.getElementById("hudScore"),
       hudTimerPill: document.getElementById("hudTimerPill"),
       hudTimerLabel: document.getElementById("hudTimerLabel"),
@@ -4679,11 +4686,102 @@ class GameEngine {
     }
     this.scoreSystem.resetRun();
     this.loadSector(index);
+    if (targetDef) {
+      this.restoreObjectiveProgress(targetDef.id);
+    }
     this.state = GAME_STATES.PLAYING;
     this.closeMainMenu();
     this.hideOverlay();
     this.timer.start();
     this.syncHUD();
+  }
+
+  saveObjectiveProgress() {
+    if (!this.levels.current) return;
+    try {
+      const payload = {
+        sectorId: this.levels.current.id,
+        intelIds: this.levels.objectives.filter((o) => o.collected).map((o) => o.id),
+        keyIds: this.levels.keys.filter((k) => k.collected).map((k) => k.id),
+        switchIds: this.levels.switches.filter((s) => s.activated).map((s) => s.id),
+        hackedConsoleIndices: this.levels.obstacles
+          .map((obs, idx) => (obs.kind === "console" && obs.hacked ? idx : -1))
+          .filter((idx) => idx >= 0),
+        unlockedGateIds: this.levels.lockedGates.filter((g) => g.unlocked).map((g) => g.id),
+        disabledBarrierIds: this.levels.movingBarriers.filter((b) => b.disabled).map((b) => b.id),
+        score: this.scoreSystem.score,
+        sectorActionScore: this.scoreSystem.sectorActionScore
+      };
+      localStorage.setItem(GAME_CONFIG.OBJECTIVE_PROGRESS_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  restoreObjectiveProgress(sectorId) {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.OBJECTIVE_PROGRESS_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (!saved || saved.sectorId !== sectorId) return false;
+
+      const intelSet = new Set(saved.intelIds || []);
+      for (const obj of this.levels.objectives) {
+        if (intelSet.has(obj.id)) obj.collected = true;
+      }
+
+      const keySet = new Set(saved.keyIds || []);
+      for (const key of this.levels.keys) {
+        if (keySet.has(key.id)) key.collected = true;
+      }
+
+      const swSet = new Set(saved.switchIds || []);
+      for (const sw of this.levels.switches) {
+        if (swSet.has(sw.id)) {
+          sw.activated = true;
+          sw.rewardClaimed = true;
+          const laser = this.levels.laserZones.find((lz) => lz.id === sw.targetLaserId);
+          if (laser) {
+            laser.switchDisabled = true;
+            laser.active = false;
+            laser.warning = false;
+          }
+        }
+      }
+
+      for (const idx of saved.hackedConsoleIndices || []) {
+        if (this.levels.obstacles[idx]) {
+          this.levels.obstacles[idx].hacked = true;
+        }
+      }
+      for (const gid of saved.unlockedGateIds || []) {
+        this.levels.unlockGate(gid);
+      }
+      for (const bid of saved.disabledBarrierIds || []) {
+        this.levels.disableBarrier(bid);
+      }
+      if (typeof saved.score === "number") {
+        this.scoreSystem.score = Math.max(this.scoreSystem.score, saved.score);
+      }
+      if (typeof saved.sectorActionScore === "number") {
+        this.scoreSystem.sectorActionScore = saved.sectorActionScore;
+      }
+      for (const guard of this.levels.guards) {
+        guard.computeVisionPolygon(this.levels.colliders);
+      }
+      this.renderer.invalidateCache();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  clearObjectiveProgress() {
+    try {
+      localStorage.removeItem(GAME_CONFIG.OBJECTIVE_PROGRESS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   loadSector(index, preserveRunScore = true) {
@@ -4715,6 +4813,7 @@ class GameEngine {
 
   restartSector() {
     this.audio.unlock();
+    this.clearObjectiveProgress();
     if (this.state === GAME_STATES.MENU) {
       this.startNewCampaign();
       return;
@@ -4798,6 +4897,7 @@ class GameEngine {
         );
       }
       this.audio.playMenuClick();
+      this.saveObjectiveProgress();
     } else if (action.type === "terminal") {
       action.target.hacked = true;
       if (action.target.unlocksGate) {
@@ -4835,11 +4935,13 @@ class GameEngine {
       this.sensorScrambleTimer = 6.0;
       this.scoreSystem.addBonus(150);
       this.audio.playClear();
+      this.saveObjectiveProgress();
     } else if (action.type === "intel") {
       action.target.collected = true;
       this.renderer.triggerPulse(action.target.x, action.target.y, "16, 185, 129");
       this.scoreSystem.addIntelScore();
       this.audio.playPickup();
+      this.saveObjectiveProgress();
     } else if (action.type === "cover") {
       this.input.toggleCrouch();
       this.audio.playMenuClick();
@@ -5003,6 +5105,7 @@ class GameEngine {
             }
           }
         }
+        this.saveObjectiveProgress();
       }
     }
 
@@ -5013,6 +5116,7 @@ class GameEngine {
         this.renderer.triggerPulse(obj.x, obj.y, "16, 185, 129");
         this.scoreSystem.addIntelScore();
         this.audio.playPickup();
+        this.saveObjectiveProgress();
       }
     }
 
@@ -5081,6 +5185,7 @@ class GameEngine {
         this.levels.current.parTime,
         this.levels.current.id
       );
+      this.clearObjectiveProgress();
       const exit = this.levels.current.exitZone;
       this.renderer.triggerPulse(exit.x + exit.w / 2, exit.y + exit.h / 2, "16, 185, 129");
       this.audio.playClear();
@@ -5139,6 +5244,13 @@ class GameEngine {
       this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} · SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
     } else {
       this.dom.hudIntel.textContent = `${this.levels.collectedCount()} / ${this.levels.objectives.length}`;
+    }
+    if (this.dom.hudKeysPill && this.dom.hudKeys) {
+      const totalKeys = this.levels.keys.length;
+      this.dom.hudKeysPill.hidden = totalKeys === 0;
+      if (totalKeys > 0) {
+        this.dom.hudKeys.textContent = `${this.levels.collectedKeyCount()} / ${totalKeys}`;
+      }
     }
     this.dom.hudScore.textContent = this.scoreSystem.formatScore();
     this.dom.hudTimer.textContent = this.timer.formatDisplayTime();
