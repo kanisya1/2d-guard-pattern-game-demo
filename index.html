@@ -259,12 +259,15 @@
 
         <!-- Interactive Gameplay State Overlay (Paused / Caught / Clear / Victory) -->
         <section class="stage-overlay" id="gameOverlay" aria-live="polite" hidden>
-          <div class="overlay-card">
+          <div class="overlay-card" id="overlayCard">
             <p class="overlay-eyebrow" id="overlayEyebrow">OPERATION G0329 // BRIEFING</p>
             <h2 class="overlay-title" id="overlayTitle">GUARD PATTERN: STEALTH</h2>
             <p class="overlay-message" id="overlayMessage">
               Infiltrate the facility, collect all encrypted intel cores, and reach the extraction zone without entering guard vision cones.
             </p>
+            <div class="overlay-unlock-banner" id="overlayUnlockBanner" hidden>
+              NEW DEPLOYMENT UNLOCKED: SECTOR 02 — VAULT CORRIDOR
+            </div>
             <div class="overlay-stats" id="overlayStats" hidden>
               <div class="stat-box">
                 <span class="stat-label">SCORE</span>
@@ -279,9 +282,27 @@
                 <span class="stat-value" id="overlayBest">0</span>
               </div>
             </div>
+            <div class="overlay-breakdown" id="overlayBreakdown" hidden>
+              <div class="breakdown-row">
+                <span>Intel &amp; Hacks</span>
+                <span id="breakIntel">+0</span>
+              </div>
+              <div class="breakdown-row">
+                <span>Escape Clear Bonus</span>
+                <span id="breakClear">+0</span>
+              </div>
+              <div class="breakdown-row">
+                <span>Speed Time Bonus</span>
+                <span id="breakTime">+0</span>
+              </div>
+              <div class="breakdown-row">
+                <span>Ghost Stealth Bonus</span>
+                <span id="breakStealth">+0</span>
+              </div>
+            </div>
             <div class="overlay-actions">
               <button type="button" class="primary-btn" id="btnPrimaryAction">DEPLOY OPERATIVE</button>
-              <button type="button" class="secondary-btn" id="btnSecondaryAction" hidden>RESTART SECTOR</button>
+              <button type="button" class="secondary-btn" id="btnSecondaryAction" hidden>RESTART</button>
               <button type="button" class="secondary-btn" id="btnOverlayMenu" hidden>MAIN MENU</button>
             </div>
           </div>

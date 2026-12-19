@@ -25,6 +25,7 @@ const GAME_CONFIG = Object.freeze({
   HIGH_SCORE_KEY: "guard_pattern_g0329_high_score",
   SETTINGS_KEY: "guard_pattern_g0329_settings",
   CLEARED_SECTORS_KEY: "guard_pattern_g0329_cleared_sectors",
+  UNLOCKED_LEVEL_KEY: "guard_pattern_g0329_unlocked_level",
   MAX_DT: 0.05
 });
 
@@ -2648,9 +2649,19 @@ class RenderSystem {
 class ScoreSystem {
   constructor() {
     this.score = 0;
+    this.sectorStartScore = 0;
     this.highScore = this.loadHighScore();
     this.clearedSectors = this.loadClearedSectors();
+    this.unlockedLevel = this.loadUnlockedLevel();
     this.wasDetectedThisSector = false;
+    this.sectorActionScore = 0;
+    this.lastBreakdown = {
+      intelScore: 0,
+      clearBonus: 0,
+      timeBonus: 0,
+      stealthBonus: 0,
+      unlockedLevelId: null
+    };
   }
 
   loadHighScore() {
@@ -2672,6 +2683,34 @@ class ScoreSystem {
     }
   }
 
+  loadUnlockedLevel() {
+    try {
+      const saved = localStorage.getItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY);
+      const parsed = saved ? parseInt(saved, 10) : 1;
+      const clearedMax = this.clearedSectors.length ? Math.max(...this.clearedSectors) + 1 : 1;
+      return Math.max(1, isNaN(parsed) ? 1 : parsed, clearedMax);
+    } catch {
+      return 1;
+    }
+  }
+
+  isSectorUnlocked(sectorId) {
+    return sectorId <= this.unlockedLevel || this.clearedSectors.includes(sectorId);
+  }
+
+  unlockSector(sectorId) {
+    if (sectorId > this.unlockedLevel) {
+      this.unlockedLevel = sectorId;
+      try {
+        localStorage.setItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY, String(this.unlockedLevel));
+      } catch {
+        // Ignore storage errors
+      }
+      return true;
+    }
+    return false;
+  }
+
   markSectorCleared(sectorId) {
     if (!this.clearedSectors.includes(sectorId)) {
       this.clearedSectors.push(sectorId);
@@ -2687,10 +2726,20 @@ class ScoreSystem {
     this.score = 0;
     this.highScore = 0;
     this.clearedSectors = [];
+    this.unlockedLevel = 1;
     this.wasDetectedThisSector = false;
+    this.sectorActionScore = 0;
+    this.lastBreakdown = {
+      intelScore: 0,
+      clearBonus: 0,
+      timeBonus: 0,
+      stealthBonus: 0,
+      unlockedLevelId: null
+    };
     try {
       localStorage.removeItem(GAME_CONFIG.HIGH_SCORE_KEY);
       localStorage.removeItem(GAME_CONFIG.CLEARED_SECTORS_KEY);
+      localStorage.removeItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -2709,33 +2758,58 @@ class ScoreSystem {
 
   resetRun() {
     this.score = 0;
+    this.sectorStartScore = 0;
     this.wasDetectedThisSector = false;
+    this.sectorActionScore = 0;
   }
 
-  resetSectorFlags() {
+  commitSectorStart() {
+    this.sectorStartScore = this.score;
+  }
+
+  resetSectorFlags(restoreScore = false) {
+    if (restoreScore) {
+      this.score = this.sectorStartScore;
+    }
     this.wasDetectedThisSector = false;
+    this.sectorActionScore = 0;
   }
 
   addIntelScore() {
     this.score += 250;
+    this.sectorActionScore += 250;
     this.saveHighScore();
   }
 
   addBonus(points) {
     this.score += points;
+    this.sectorActionScore += points;
     this.saveHighScore();
   }
 
   awardSectorClear(elapsedSeconds, parTime, sectorId = null) {
+    const clearBonus = 500;
     const timeDiff = Math.max(0, Math.round(parTime - elapsedSeconds));
     const timeBonus = timeDiff * 15;
     const stealthBonus = this.wasDetectedThisSector ? 0 : 300;
-    this.score += 500 + timeBonus + stealthBonus;
+    this.score += clearBonus + timeBonus + stealthBonus;
+
+    let unlockedLevelId = null;
     if (sectorId !== null) {
       this.markSectorCleared(sectorId);
+      if (this.unlockSector(sectorId + 1)) {
+        unlockedLevelId = sectorId + 1;
+      }
     }
     this.saveHighScore();
-    return { timeBonus, stealthBonus };
+    this.lastBreakdown = {
+      intelScore: this.sectorActionScore,
+      clearBonus,
+      timeBonus,
+      stealthBonus,
+      unlockedLevelId
+    };
+    return this.lastBreakdown;
   }
 
   formatScore(value = this.score) {
@@ -2826,13 +2900,20 @@ class GameEngine {
       settingResetData: document.getElementById("settingResetData"),
       btnExitReconnect: document.getElementById("btnExitReconnect"),
       overlay: document.getElementById("gameOverlay"),
+      overlayCard: document.getElementById("overlayCard"),
       overlayEyebrow: document.getElementById("overlayEyebrow"),
       overlayTitle: document.getElementById("overlayTitle"),
       overlayMessage: document.getElementById("overlayMessage"),
+      overlayUnlockBanner: document.getElementById("overlayUnlockBanner"),
       overlayStats: document.getElementById("overlayStats"),
       overlayScore: document.getElementById("overlayScore"),
       overlayTime: document.getElementById("overlayTime"),
       overlayBest: document.getElementById("overlayBest"),
+      overlayBreakdown: document.getElementById("overlayBreakdown"),
+      breakIntel: document.getElementById("breakIntel"),
+      breakClear: document.getElementById("breakClear"),
+      breakTime: document.getElementById("breakTime"),
+      breakStealth: document.getElementById("breakStealth"),
       btnPrimaryAction: document.getElementById("btnPrimaryAction"),
       btnSecondaryAction: document.getElementById("btnSecondaryAction"),
       btnOverlayMenu: document.getElementById("btnOverlayMenu"),
@@ -3146,13 +3227,16 @@ class GameEngine {
 
     this.levels.definitions.forEach((def, idx) => {
       const cleared = this.scoreSystem.clearedSectors.includes(def.id);
+      const unlocked = this.scoreSystem.isSectorUnlocked(def.id);
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "level-card";
+      card.className = `level-card${unlocked ? "" : " is-locked"}`;
+      card.disabled = !unlocked;
+      const statusText = !unlocked ? "LOCKED" : cleared ? "CLEARED" : "READY";
       card.innerHTML = `
         <div class="level-card-top">
           <span>${def.code}</span>
-          <span class="level-status-tag">${cleared ? "CLEARED" : "READY"}</span>
+          <span class="level-status-tag${unlocked ? "" : " is-locked"}">${statusText}</span>
         </div>
         <div class="level-card-title">${def.name}</div>
         <div class="level-card-meta">
@@ -3161,12 +3245,14 @@ class GameEngine {
           <span>PAR: ${def.parTime}s</span>
         </div>
       `;
-      card.addEventListener("mouseenter", () => this.audio.playMenuMove());
-      card.addEventListener("click", () => {
-        this.audio.unlock();
-        this.audio.playMenuClick();
-        this.startSectorAt(idx);
-      });
+      if (unlocked) {
+        card.addEventListener("mouseenter", () => this.audio.playMenuMove());
+        card.addEventListener("click", () => {
+          this.audio.unlock();
+          this.audio.playMenuClick();
+          this.startSectorAt(idx);
+        });
+      }
       grid.appendChild(card);
     });
   }
@@ -3187,6 +3273,7 @@ class GameEngine {
     this.hideOverlay();
     this.dom.mainMenuOverlay.hidden = false;
     this.canvasFrame.classList.add("menu-open");
+    this.renderLevelSelectCards();
     this.applySettingsToUI();
     this.setMenuView(view);
     this.syncHUD();
@@ -3235,6 +3322,10 @@ class GameEngine {
   }
 
   startSectorAt(index) {
+    const targetDef = this.levels.definitions[index];
+    if (targetDef && !this.scoreSystem.isSectorUnlocked(targetDef.id)) {
+      return;
+    }
     this.scoreSystem.resetRun();
     this.loadSector(index);
     this.state = GAME_STATES.PLAYING;
@@ -3244,7 +3335,7 @@ class GameEngine {
     this.syncHUD();
   }
 
-  loadSector(index) {
+  loadSector(index, preserveRunScore = true) {
     const levelDef = this.levels.loadLevel(index);
     this.renderer.invalidateCache();
     this.input.clearMovementInputs();
@@ -3253,7 +3344,10 @@ class GameEngine {
     for (const guard of this.levels.guards) {
       guard.computeVisionPolygon(this.levels.colliders);
     }
-    this.scoreSystem.resetSectorFlags();
+    this.scoreSystem.resetSectorFlags(!preserveRunScore);
+    if (preserveRunScore) {
+      this.scoreSystem.commitSectorStart();
+    }
     this.timer.reset();
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
@@ -3269,7 +3363,7 @@ class GameEngine {
       this.startNewCampaign();
       return;
     }
-    this.loadSector(this.levels.currentIndex);
+    this.loadSector(this.levels.currentIndex, false);
     this.state = GAME_STATES.PLAYING;
     this.closeMainMenu();
     this.hideOverlay();
@@ -3280,6 +3374,9 @@ class GameEngine {
   advanceToNextSector() {
     const nextIndex = this.levels.currentIndex + 1;
     if (nextIndex < this.levels.totalLevels) {
+      const nextDef = this.levels.definitions[nextIndex];
+      this.scoreSystem.unlockSector(nextDef.id);
+      this.renderLevelSelectCards();
       this.loadSector(nextIndex);
       this.state = GAME_STATES.PLAYING;
       this.timer.start();
@@ -3575,46 +3672,74 @@ class GameEngine {
     const d = this.dom;
     d.overlay.hidden = false;
     d.overlayStats.hidden = true;
+    d.overlayBreakdown.hidden = true;
+    d.overlayUnlockBanner.hidden = true;
     d.btnSecondaryAction.hidden = true;
     d.btnOverlayMenu.hidden = false;
+    d.overlayCard.classList.remove("is-alert", "is-success");
 
     const sectorLabel = `${this.levels.current.code}: ${this.levels.current.name}`;
+    const b = this.scoreSystem.lastBreakdown;
 
     if (state === GAME_STATES.PAUSED) {
       d.overlayEyebrow.textContent = `${sectorLabel} // STANDBY`;
       d.overlayTitle.textContent = "MISSION PAUSED";
-      d.overlayMessage.textContent = "Resume infiltration, reset the sector, or return to main menu.";
+      d.overlayMessage.textContent = "Resume infiltration, restart the sector, or return to main menu.";
       d.btnPrimaryAction.textContent = "RESUME";
       d.btnSecondaryAction.hidden = false;
-      d.btnSecondaryAction.textContent = "RESTART SECTOR";
+      d.btnSecondaryAction.textContent = "RESTART";
     } else if (state === GAME_STATES.CAUGHT) {
-      d.overlayEyebrow.textContent = `${sectorLabel} // COMPROMISED`;
-      d.overlayTitle.textContent = "OPERATIVE DETECTED";
+      d.overlayCard.classList.add("is-alert");
+      d.overlayEyebrow.textContent = `DETECTION ALERT // ${sectorLabel}`;
+      d.overlayTitle.textContent = "GAME OVER — DETECTED";
       d.overlayMessage.textContent =
-        "Security patrol locked onto your position. Use walls for cover and hold Shift to sneak.";
-      d.btnPrimaryAction.textContent = "RETRY SECTOR";
-    } else if (state === GAME_STATES.LEVEL_COMPLETE) {
-      d.overlayEyebrow.textContent = `${sectorLabel} // SECURED`;
-      d.overlayTitle.textContent = "SECTOR CLEARED";
-      d.overlayMessage.textContent =
-        "All intel secured and extraction confirmed. Advance to the next security sector.";
+        "Security patrol locked onto your position. Use lockers, cover zones, and obstacles to break line of sight.";
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
       d.overlayTime.textContent = this.timer.formatTime();
       d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
-      d.btnPrimaryAction.textContent = "NEXT SECTOR";
+      d.btnPrimaryAction.textContent = "RESTART LEVEL";
+    } else if (state === GAME_STATES.LEVEL_COMPLETE) {
+      d.overlayCard.classList.add("is-success");
+      d.overlayEyebrow.textContent = `${sectorLabel} // ESCAPE COMPLETE`;
+      d.overlayTitle.textContent = "LEVEL COMPLETE";
+      d.overlayMessage.textContent =
+        "All intel secured and extraction confirmed through the exit door.";
+      if (this.levels.currentIndex === 0) {
+        const nextDef = this.levels.definitions[1];
+        d.overlayUnlockBanner.textContent = `LEVEL 2 UNLOCKED: ${nextDef.code} — ${nextDef.name}`;
+        d.overlayUnlockBanner.hidden = false;
+      }
+      d.overlayStats.hidden = false;
+      d.overlayScore.textContent = this.scoreSystem.formatScore();
+      d.overlayTime.textContent = this.timer.formatTime();
+      d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
+      d.overlayBreakdown.hidden = false;
+      d.breakIntel.textContent = `+${b.intelScore}`;
+      d.breakClear.textContent = `+${b.clearBonus}`;
+      d.breakTime.textContent = `+${b.timeBonus}`;
+      d.breakStealth.textContent = `+${b.stealthBonus}`;
+      d.btnPrimaryAction.textContent = "NEXT LEVEL";
       d.btnSecondaryAction.hidden = false;
-      d.btnSecondaryAction.textContent = "REPLAY SECTOR";
+      d.btnSecondaryAction.textContent = "RESTART";
     } else if (state === GAME_STATES.VICTORY) {
+      d.overlayCard.classList.add("is-success");
       d.overlayEyebrow.textContent = "OPERATION G0329 // COMPLETE";
       d.overlayTitle.textContent = "INFILTRATION SUCCESSFUL";
       d.overlayMessage.textContent =
-        "Every facility sector has been cleared with zero mission failures.";
+        "Every facility sector has been cleared with full extraction.";
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
       d.overlayTime.textContent = this.timer.formatTime();
       d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
+      d.overlayBreakdown.hidden = false;
+      d.breakIntel.textContent = `+${b.intelScore}`;
+      d.breakClear.textContent = `+${b.clearBonus}`;
+      d.breakTime.textContent = `+${b.timeBonus}`;
+      d.breakStealth.textContent = `+${b.stealthBonus}`;
       d.btnPrimaryAction.textContent = "PLAY AGAIN";
+      d.btnSecondaryAction.hidden = false;
+      d.btnSecondaryAction.textContent = "RESTART";
     }
   }
 

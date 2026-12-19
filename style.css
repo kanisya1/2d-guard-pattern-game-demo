@@ -620,12 +620,18 @@ body {
   transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.18s ease;
 }
 
-.level-card:hover,
-.level-card:focus-visible {
+.level-card:hover:not(.is-locked),
+.level-card:focus-visible:not(.is-locked) {
   outline: none;
   transform: translateY(-2px);
   border-color: var(--accent-emerald);
   box-shadow: 0 10px 24px rgba(16, 185, 129, 0.16);
+}
+
+.level-card.is-locked {
+  opacity: 0.56;
+  cursor: not-allowed;
+  border-color: rgba(148, 163, 184, 0.18);
 }
 
 .level-card-top {
@@ -643,6 +649,11 @@ body {
   background: rgba(16, 185, 129, 0.14);
   color: var(--accent-emerald);
   font-size: 0.64rem;
+}
+
+.level-status-tag.is-locked {
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--accent-amber);
 }
 
 .level-card-title {
@@ -770,13 +781,77 @@ body {
 }
 
 .overlay-card {
-  width: min(460px, 100%);
-  padding: 1.5rem;
+  width: min(470px, 100%);
+  padding: 1.35rem 1.45rem;
   background: linear-gradient(165deg, rgba(16, 25, 39, 0.96), rgba(9, 14, 22, 0.98));
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   text-align: center;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+.overlay-card.is-alert {
+  border-color: rgba(239, 68, 68, 0.78);
+  box-shadow: 0 20px 54px rgba(239, 68, 68, 0.24);
+}
+
+.overlay-card.is-alert .overlay-eyebrow {
+  color: #fca5a5;
+}
+
+.overlay-card.is-success {
+  border-color: rgba(16, 185, 129, 0.78);
+  box-shadow: 0 20px 54px rgba(16, 185, 129, 0.2);
+}
+
+.overlay-card.is-success .overlay-eyebrow {
+  color: #6ee7b7;
+}
+
+.overlay-unlock-banner {
+  margin-bottom: 0.85rem;
+  padding: 0.42rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  border-radius: 7px;
+}
+
+.overlay-unlock-banner[hidden] {
+  display: none;
+}
+
+.overlay-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.75rem;
+  background: rgba(6, 10, 16, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+}
+
+.overlay-breakdown[hidden] {
+  display: none;
+}
+
+.breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #94a3b8;
+}
+
+.breakdown-row span:last-child {
+  color: var(--accent-cyan);
+  font-weight: 700;
 }
 
 .overlay-eyebrow {
