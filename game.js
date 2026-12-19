@@ -2746,7 +2746,28 @@ class LevelSystem {
       }
     }
 
-    // 1.5 Nearby laser control switch
+    // 1.5 Nearby key-gated locked door
+    for (const gate of this.lockedGates) {
+      if (gate.unlocked) continue;
+      const requiredKey = this.keys.find((k) => k.unlocksGate === gate.id);
+      if (!requiredKey) continue;
+      const cx = CollisionSystem.clamp(player.x, gate.x, gate.x + gate.w);
+      const cy = CollisionSystem.clamp(player.y, gate.y, gate.y + gate.h);
+      const dist = Math.hypot(player.x - cx, player.y - cy);
+      if (dist <= player.radius + 26) {
+        return {
+          type: requiredKey.collected ? "gate-unlock" : "gate-locked",
+          target: gate,
+          x: gate.x + gate.w / 2,
+          y: gate.y - 14,
+          label: requiredKey.collected
+            ? `UNLOCK ${gate.label} (${requiredKey.label})`
+            : `LOCKED // REQUIRES ${requiredKey.label}`
+        };
+      }
+    }
+
+    // 1.6 Nearby laser control switch
     for (const sw of this.switches) {
       const cx = CollisionSystem.clamp(player.x, sw.x, sw.x + sw.w);
       const cy = CollisionSystem.clamp(player.y, sw.y, sw.y + sw.h);
@@ -3123,10 +3144,15 @@ class LevelSystem {
       ctx.strokeRect(gate.x + 0.5, gate.y + 0.5, gate.w - 1, gate.h - 1);
 
       // Gate status tag
+      const requiredKey = this.keys.find((k) => k.unlocksGate === gate.id);
       ctx.font = "bold 9px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const tagText = gate.unlocked ? `${gate.label} OPEN` : `${gate.label} LOCKED`;
+      const tagText = gate.unlocked
+        ? `${gate.label} UNLOCKED`
+        : requiredKey
+          ? `${gate.label} LOCKED [${requiredKey.label}]`
+          : `${gate.label} LOCKED`;
       const tagW = ctx.measureText(tagText).width + 10;
       ctx.fillStyle = "rgba(6, 11, 18, 0.88)";
       ctx.fillRect(cx - tagW / 2, gate.y - 16, tagW, 14);
@@ -4878,6 +4904,22 @@ class GameEngine {
       };
       this.player.exitLocker(this.levels.colliders, bounds);
       this.audio.playMenuClick();
+    } else if (action.type === "gate-unlock") {
+      const unlockedGate = this.levels.unlockGate(action.target.id);
+      if (unlockedGate) {
+        this.renderer.triggerPulse(
+          unlockedGate.x + unlockedGate.w / 2,
+          unlockedGate.y + unlockedGate.h / 2,
+          "16, 185, 129"
+        );
+        for (const guard of this.levels.guards) {
+          guard.computeVisionPolygon(this.levels.colliders);
+        }
+        this.audio.playClear();
+        this.saveObjectiveProgress();
+      }
+    } else if (action.type === "gate-locked") {
+      this.audio.playMenuClick();
     } else if (action.type === "switch") {
       const toggledLaser = this.levels.toggleSwitch(action.target);
       if (action.target.activated && !action.target.rewardClaimed) {
@@ -5085,27 +5127,39 @@ class GameEngine {
       }
     }
 
-    // Check collectible keys (unlock linked locked doors)
+    // Check collectible keys (collected on approach; unlock matching door when brought to it)
     for (const key of this.levels.keys) {
       if (!key.collected && CollisionSystem.circleIntersectsCircle(this.player, key)) {
         key.collected = true;
         this.renderer.triggerPulse(key.x, key.y, "251, 191, 36");
         this.scoreSystem.addBonus(100);
         this.audio.playPickup();
-        if (key.unlocksGate) {
-          const unlockedGate = this.levels.unlockGate(key.unlocksGate);
-          if (unlockedGate) {
-            this.renderer.triggerPulse(
-              unlockedGate.x + unlockedGate.w / 2,
-              unlockedGate.y + unlockedGate.h / 2,
-              "16, 185, 129"
-            );
-            for (const guard of this.levels.guards) {
-              guard.computeVisionPolygon(this.levels.colliders);
-            }
-          }
-        }
         this.saveObjectiveProgress();
+      }
+    }
+
+    // Unlock locked doors on approach when player holds the matching key
+    for (const gate of this.levels.lockedGates) {
+      if (gate.unlocked) continue;
+      const requiredKey = this.levels.keys.find((k) => k.unlocksGate === gate.id);
+      if (!requiredKey || !requiredKey.collected) continue;
+      const cx = CollisionSystem.clamp(this.player.x, gate.x, gate.x + gate.w);
+      const cy = CollisionSystem.clamp(this.player.y, gate.y, gate.y + gate.h);
+      const dist = Math.hypot(this.player.x - cx, this.player.y - cy);
+      if (dist <= this.player.radius + 14) {
+        const unlockedGate = this.levels.unlockGate(gate.id);
+        if (unlockedGate) {
+          this.renderer.triggerPulse(
+            unlockedGate.x + unlockedGate.w / 2,
+            unlockedGate.y + unlockedGate.h / 2,
+            "16, 185, 129"
+          );
+          for (const guard of this.levels.guards) {
+            guard.computeVisionPolygon(this.levels.colliders);
+          }
+          this.audio.playClear();
+          this.saveObjectiveProgress();
+        }
       }
     }
 
