@@ -300,7 +300,10 @@
       </div>
 
       <div class="touch-action-cluster">
-        <button type="button" class="action-pad-btn" id="btnTouchSneak" aria-pressed="false" title="Toggle Crouch / Hide in Cover">
+        <button type="button" class="action-pad-btn action-pad-interact" id="btnTouchInteract" title="Interact with nearby terminal or cover (E)">
+          INTERACT
+        </button>
+        <button type="button" class="action-pad-btn" id="btnTouchSneak" aria-pressed="false" title="Toggle Crouch / Hide in Cover (C / Shift)">
           CROUCH
         </button>
         <button type="button" class="action-pad-btn action-pad-muted" id="btnTouchPause">
@@ -309,15 +312,16 @@
       </div>
     </section>
 
-    <!-- Desktop Control Legend -->
-    <footer class="controls-footer">
-      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
-      <span><kbd>Shift</kbd> / <kbd>C</kbd> Crouch &amp; Hide</span>
-      <span><kbd>P</kbd> / <kbd>Space</kbd> Pause</span>
-      <span><kbd>R</kbd> Restart</span>
-      <span><kbd>B</kbd> Music</span>
-      <span><kbd>M</kbd> SFX</span>
-      <span><kbd>Esc</kbd> Menu</span>
+    <!-- Desktop Control Legend with Live Active Indicators -->
+    <footer class="controls-footer" id="controlsFooter" aria-label="Control Indicators">
+      <span class="ctrl-pill" id="indMove"><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+      <span class="ctrl-pill" id="indCrouch"><kbd>Shift</kbd> / <kbd>C</kbd> Crouch</span>
+      <span class="ctrl-pill" id="indInteract"><kbd>E</kbd> Interact</span>
+      <span class="ctrl-pill"><kbd>P</kbd> / <kbd>Space</kbd> Pause</span>
+      <span class="ctrl-pill"><kbd>R</kbd> Restart</span>
+      <span class="ctrl-pill"><kbd>B</kbd> Music</span>
+      <span class="ctrl-pill"><kbd>M</kbd> SFX</span>
+      <span class="ctrl-pill"><kbd>Esc</kbd> Menu</span>
     </footer>
   </div>
 

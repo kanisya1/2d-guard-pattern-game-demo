@@ -433,28 +433,54 @@ class MenuCharacterPreview {
 class InputSystem {
   constructor() {
     this.keys = new Set();
-    this.touchDirs = new Set();
+    this.pointerDirs = new Map();
+    this.dirButtons = new Map();
     this.touchSneak = false;
     this.crouchToggled = false;
     this.sneakBtn = null;
+    this.interactBtn = null;
     this.listeners = new Map();
   }
 
-  bind(touchContainer, sneakBtn) {
+  isFormTarget(target) {
+    if (!target || !target.tagName) return false;
+    const tag = target.tagName.toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+
+  syncDpadVisuals() {
+    const activeDirs = new Set(this.pointerDirs.values());
+    for (const [dir, btn] of this.dirButtons.entries()) {
+      btn.classList.toggle("is-active", activeDirs.has(dir));
+    }
+  }
+
+  clearMovementInputs() {
+    this.keys.clear();
+    this.pointerDirs.clear();
+    this.syncDpadVisuals();
+  }
+
+  bind(touchContainer, sneakBtn, interactBtn, canvasEl) {
     this.sneakBtn = sneakBtn || null;
+    this.interactBtn = interactBtn || null;
+
     window.addEventListener("keydown", (e) => {
       const code = e.code;
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      const inForm = this.isFormTarget(e.target);
+
+      if (!inForm && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
         e.preventDefault();
       }
+      if (inForm) return;
+
       const wasDown = this.keys.has(code);
       this.keys.add(code);
       if (!wasDown) {
         if (code === "KeyC") {
-          this.crouchToggled = !this.crouchToggled;
-          if (this.sneakBtn) {
-            this.sneakBtn.setAttribute("aria-pressed", String(this.touchSneak || this.crouchToggled));
-          }
+          this.toggleCrouch();
+        } else if (code === "KeyE" || code === "KeyF") {
+          this.emit("interact", code);
         }
         this.emit("keydown", code);
       }
@@ -464,38 +490,96 @@ class InputSystem {
       this.keys.delete(e.code);
     });
 
-    window.addEventListener("blur", () => {
-      this.keys.clear();
-      this.touchDirs.clear();
+    window.addEventListener("blur", () => this.clearMovementInputs());
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.clearMovementInputs();
     });
 
+    if (canvasEl) {
+      canvasEl.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
+
     if (touchContainer) {
+      touchContainer.addEventListener("contextmenu", (e) => e.preventDefault());
+      const dpad = touchContainer.querySelector(".dpad");
       const dirButtons = touchContainer.querySelectorAll("[data-dir]");
       dirButtons.forEach((btn) => {
-        const dir = btn.dataset.dir;
-        const activate = (e) => {
-          e.preventDefault();
-          this.touchDirs.add(dir);
-          btn.classList.add("is-active");
-        };
-        const deactivate = (e) => {
-          e.preventDefault();
-          this.touchDirs.delete(dir);
-          btn.classList.remove("is-active");
-        };
-        btn.addEventListener("pointerdown", activate);
-        btn.addEventListener("pointerup", deactivate);
-        btn.addEventListener("pointercancel", deactivate);
-        btn.addEventListener("pointerleave", deactivate);
+        this.dirButtons.set(btn.dataset.dir, btn);
       });
+
+      const resolveDirAtPoint = (clientX, clientY) => {
+        const el = document.elementFromPoint(clientX, clientY);
+        const dirBtn = el ? el.closest("[data-dir]") : null;
+        return dirBtn ? dirBtn.dataset.dir : null;
+      };
+
+      const dpadTarget = dpad || touchContainer;
+      dpadTarget.addEventListener("pointerdown", (e) => {
+        const dir = resolveDirAtPoint(e.clientX, e.clientY);
+        if (!dir) return;
+        e.preventDefault();
+        this.pointerDirs.set(e.pointerId, dir);
+        this.syncDpadVisuals();
+      });
+
+      window.addEventListener("pointermove", (e) => {
+        if (!this.pointerDirs.has(e.pointerId)) return;
+        const dir = resolveDirAtPoint(e.clientX, e.clientY);
+        if (dir) {
+          this.pointerDirs.set(e.pointerId, dir);
+        } else {
+          this.pointerDirs.delete(e.pointerId);
+        }
+        this.syncDpadVisuals();
+      });
+
+      const releasePointer = (e) => {
+        if (!this.pointerDirs.has(e.pointerId)) return;
+        this.pointerDirs.delete(e.pointerId);
+        this.syncDpadVisuals();
+      };
+      window.addEventListener("pointerup", releasePointer);
+      window.addEventListener("pointercancel", releasePointer);
     }
 
     if (sneakBtn) {
-      sneakBtn.addEventListener("click", () => {
-        this.touchSneak = !this.touchSneak;
-        this.crouchToggled = false;
-        sneakBtn.setAttribute("aria-pressed", String(this.touchSneak));
+      sneakBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        this.toggleCrouch();
       });
+      // Fallback for keyboard Enter/Space activation on focused button
+      sneakBtn.addEventListener("keydown", (e) => {
+        if (e.code === "Enter" || e.code === "Space") {
+          e.preventDefault();
+          this.toggleCrouch();
+        }
+      });
+    }
+
+    if (interactBtn) {
+      interactBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        interactBtn.classList.add("is-active");
+        this.emit("interact", "touch");
+      });
+      const clearInteractActive = () => interactBtn.classList.remove("is-active");
+      interactBtn.addEventListener("pointerup", clearInteractActive);
+      interactBtn.addEventListener("pointercancel", clearInteractActive);
+      interactBtn.addEventListener("pointerleave", clearInteractActive);
+      interactBtn.addEventListener("keydown", (e) => {
+        if (e.code === "Enter") {
+          e.preventDefault();
+          this.emit("interact", "touch");
+        }
+      });
+    }
+  }
+
+  toggleCrouch() {
+    this.touchSneak = !(this.touchSneak || this.crouchToggled);
+    this.crouchToggled = false;
+    if (this.sneakBtn) {
+      this.sneakBtn.setAttribute("aria-pressed", String(this.touchSneak));
     }
   }
 
@@ -525,11 +609,12 @@ class InputSystem {
   getMovementVector() {
     let x = 0;
     let y = 0;
+    const activeTouchDirs = new Set(this.pointerDirs.values());
 
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp") || this.touchDirs.has("up")) y -= 1;
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown") || this.touchDirs.has("down")) y += 1;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft") || this.touchDirs.has("left")) x -= 1;
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight") || this.touchDirs.has("right")) x += 1;
+    if (this.keys.has("KeyW") || this.keys.has("ArrowUp") || activeTouchDirs.has("up")) y -= 1;
+    if (this.keys.has("KeyS") || this.keys.has("ArrowDown") || activeTouchDirs.has("down")) y += 1;
+    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft") || activeTouchDirs.has("left")) x -= 1;
+    if (this.keys.has("KeyD") || this.keys.has("ArrowRight") || activeTouchDirs.has("right")) x += 1;
 
     const length = Math.hypot(x, y);
     if (length > 0) {
@@ -543,7 +628,7 @@ class InputSystem {
       this.keys.has("ShiftLeft") ||
       this.keys.has("ShiftRight");
 
-    return { x, y, sneaking };
+    return { x, y, sneaking, hasMoveInput: length > 0 };
   }
 }
 
@@ -1015,11 +1100,12 @@ class Guard {
     }
   }
 
-  update(dt, player, walls) {
+  update(dt, player, walls, visionScale = 1) {
     const target = this.waypoints[this.waypointIndex];
 
-    // Check vision cone and physical contact against player (reduced range when player hides in cover)
-    const effectiveRange = player.isHiding ? this.visionRange * 0.42 : this.visionRange;
+    // Check vision cone and physical contact against player (reduced range when hidden or scrambled)
+    const activeMaxRange = this.visionRange * visionScale;
+    const effectiveRange = player.isHiding ? activeMaxRange * 0.42 : activeMaxRange;
     const coneCheck = CollisionSystem.isPointInVisionCone(
       this.x,
       this.y,
@@ -1078,17 +1164,17 @@ class Guard {
     }
 
     // Compute wall-occluded vision cone rays for crisp rendering
-    this.computeVisionPolygon(walls);
+    this.computeVisionPolygon(walls, activeMaxRange);
   }
 
-  computeVisionPolygon(walls) {
+  computeVisionPolygon(walls, maxRange = this.visionRange) {
     const rayCount = 24;
     const startAngle = this.angle - this.fov * 0.5;
     const points = [{ x: this.x, y: this.y }];
 
     for (let i = 0; i <= rayCount; i++) {
       const a = startAngle + (this.fov * i) / rayCount;
-      const hit = CollisionSystem.castVisionRay(this.x, this.y, a, this.visionRange, walls);
+      const hit = CollisionSystem.castVisionRay(this.x, this.y, a, maxRange, walls);
       points.push({ x: hit.x, y: hit.y });
     }
     this.visionPolygon = points;
@@ -1407,7 +1493,10 @@ class LevelSystem {
 
     this.corridors = (def.corridors || []).map((c) => ({ ...c }));
     this.walls = [...borderWalls, ...def.walls.map((w) => ({ ...w }))];
-    this.obstacles = (def.obstacles || []).map((o) => ({ ...o }));
+    this.obstacles = (def.obstacles || []).map((o) => ({
+      ...o,
+      hacked: false
+    }));
     this.hideZones = (def.hideZones || []).map((z) => ({ ...z }));
     this.colliders = [...this.walls, ...this.obstacles];
     this.lights = (def.lights || []).map((l) => ({ ...l }));
@@ -1426,6 +1515,55 @@ class LevelSystem {
 
   allObjectivesCollected() {
     return this.objectives.every((o) => o.collected);
+  }
+
+  findInteractTarget(player) {
+    // 1. Prioritize nearby unhacked security console terminals
+    for (const obs of this.obstacles) {
+      if (obs.kind !== "console" || obs.hacked) continue;
+      const cx = CollisionSystem.clamp(player.x, obs.x, obs.x + obs.w);
+      const cy = CollisionSystem.clamp(player.y, obs.y, obs.y + obs.h);
+      const dist = Math.hypot(player.x - cx, player.y - cy);
+      if (dist <= player.radius + 26) {
+        return {
+          type: "terminal",
+          target: obs,
+          x: obs.x + obs.w / 2,
+          y: obs.y - 14,
+          label: "HACK TERMINAL (+150)"
+        };
+      }
+    }
+
+    // 2. Adjacent intel pickup within extended interact reach
+    for (const obj of this.objectives) {
+      if (obj.collected) continue;
+      const dist = Math.hypot(player.x - obj.x, player.y - obj.y);
+      if (dist <= player.radius + obj.radius + 14) {
+        return {
+          type: "intel",
+          target: obj,
+          x: obj.x,
+          y: obj.y - 22,
+          label: "COLLECT INTEL"
+        };
+      }
+    }
+
+    // 3. Cover hide zone quick-toggle when standing inside
+    for (const zone of this.hideZones) {
+      if (CollisionSystem.circleCenterInRect(player, zone)) {
+        return {
+          type: "cover",
+          target: zone,
+          x: zone.x + zone.w / 2,
+          y: zone.y - 12,
+          label: player.isHiding ? "EXIT COVER" : "HIDE IN COVER"
+        };
+      }
+    }
+
+    return null;
   }
 
   update(dt) {
@@ -1588,15 +1726,17 @@ class LevelSystem {
       ctx.fillRect(obs.x + 4, obs.y + 5, obs.w, obs.h);
 
       if (obs.kind === "console") {
-        ctx.fillStyle = "#162436";
+        ctx.fillStyle = obs.hacked ? "#0c2724" : "#162436";
         ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
+        ctx.strokeStyle = obs.hacked
+          ? "rgba(16, 185, 129, 0.65)"
+          : "rgba(56, 189, 248, 0.42)";
         ctx.lineWidth = 1.25;
         ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
         // Illuminated server/terminal strips
-        ctx.fillStyle = "rgba(34, 211, 238, 0.45)";
+        ctx.fillStyle = obs.hacked ? "rgba(52, 211, 153, 0.72)" : "rgba(34, 211, 238, 0.45)";
         ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, 4);
-        ctx.fillStyle = "rgba(16, 185, 129, 0.55)";
+        ctx.fillStyle = obs.hacked ? "rgba(16, 185, 129, 0.85)" : "rgba(16, 185, 129, 0.55)";
         ctx.fillRect(obs.x + 6, obs.y + obs.h - 10, 10, 3);
       } else if (obs.kind === "pillar") {
         ctx.fillStyle = "#1a2638";
@@ -1677,10 +1817,24 @@ class RenderSystem {
     this.lightCtx = this.lightingCanvas.getContext("2d");
 
     this.cachedLevelId = null;
+    this.pulses = [];
   }
 
   invalidateCache() {
     this.cachedLevelId = null;
+  }
+
+  triggerPulse(x, y, color = "34, 211, 238") {
+    this.pulses.push({ x, y, life: 0.55, maxLife: 0.55, color });
+  }
+
+  updateEffects(dt) {
+    for (let i = this.pulses.length - 1; i >= 0; i--) {
+      this.pulses[i].life -= dt;
+      if (this.pulses[i].life <= 0) {
+        this.pulses.splice(i, 1);
+      }
+    }
   }
 
   ensureStaticEnvironment(levels) {
@@ -1773,7 +1927,31 @@ class RenderSystem {
     ctx.restore();
   }
 
-  renderScene(ctx, levels, player, settings) {
+  renderInteractPrompt(ctx, interactTarget) {
+    if (!interactTarget) return;
+    const text = `[E] / TAP: ${interactTarget.label}`;
+    ctx.save();
+    ctx.font = "bold 11px Consolas, monospace";
+    const textW = ctx.measureText(text).width;
+    const boxW = textW + 18;
+    const boxH = 22;
+    const bx = CollisionSystem.clamp(interactTarget.x - boxW / 2, 22, GAME_CONFIG.WORLD_WIDTH - boxW - 22);
+    const by = CollisionSystem.clamp(interactTarget.y - boxH / 2, 22, GAME_CONFIG.WORLD_HEIGHT - boxH - 22);
+
+    ctx.fillStyle = "rgba(6, 12, 20, 0.9)";
+    ctx.strokeStyle = "rgba(16, 185, 129, 0.85)";
+    ctx.lineWidth = 1.25;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#6ee7b7";
+    ctx.fillText(text, bx + boxW / 2, by + boxH / 2 + 0.5);
+    ctx.restore();
+  }
+
+  renderScene(ctx, levels, player, settings, interactTarget = null) {
     this.ensureStaticEnvironment(levels);
 
     // Blit cached floor, corridors, walls, and obstacles in a single draw call
@@ -1804,8 +1982,25 @@ class RenderSystem {
       guard.renderBody(ctx, this.assets);
     }
 
+    // Expanding interaction / EMP rings
+    for (const p of this.pulses) {
+      const progress = 1 - p.life / p.maxLife;
+      const radius = 14 + progress * 95;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${p.color}, ${(1 - progress) * 0.75})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (settings.dynamicLighting) {
       this.renderLighting(ctx, levels, player);
+    }
+
+    if (interactTarget) {
+      this.renderInteractPrompt(ctx, interactTarget);
     }
   }
 }
@@ -1886,6 +2081,11 @@ class ScoreSystem {
 
   addIntelScore() {
     this.score += 250;
+    this.saveHighScore();
+  }
+
+  addBonus(points) {
+    this.score += points;
     this.saveHighScore();
   }
 
@@ -2000,8 +2200,12 @@ class GameEngine {
       btnSecondaryAction: document.getElementById("btnSecondaryAction"),
       btnOverlayMenu: document.getElementById("btnOverlayMenu"),
       touchControls: document.getElementById("touchControls"),
+      btnTouchInteract: document.getElementById("btnTouchInteract"),
       btnTouchSneak: document.getElementById("btnTouchSneak"),
-      btnTouchPause: document.getElementById("btnTouchPause")
+      btnTouchPause: document.getElementById("btnTouchPause"),
+      indMove: document.getElementById("indMove"),
+      indCrouch: document.getElementById("indCrouch"),
+      indInteract: document.getElementById("indInteract")
     };
 
     this.settings = new SettingsSystem();
@@ -2021,6 +2225,8 @@ class GameEngine {
     this.menuView = "home";
     this.lastFrameTime = 0;
     this.cautionToneCooldown = 0;
+    this.sensorScrambleTimer = 0;
+    this.activeInteractTarget = null;
     this.confirmResetArmed = false;
   }
 
@@ -2038,7 +2244,13 @@ class GameEngine {
       this.resizeObserver.observe(this.canvasFrame);
     }
 
-    this.input.bind(this.dom.touchControls, this.dom.btnTouchSneak);
+    this.input.bind(
+      this.dom.touchControls,
+      this.dom.btnTouchSneak,
+      this.dom.btnTouchInteract,
+      this.canvas
+    );
+    this.input.on("interact", () => this.handleInteract());
     this.bindUIEvents();
     this.applySettingsToUI();
     this.renderLevelSelectCards();
@@ -2321,6 +2533,8 @@ class GameEngine {
   openMainMenu(view = "home") {
     this.state = GAME_STATES.MENU;
     this.timer.pause();
+    this.input.clearMovementInputs();
+    this.activeInteractTarget = null;
     this.hideOverlay();
     this.dom.mainMenuOverlay.hidden = false;
     this.canvasFrame.classList.add("menu-open");
@@ -2384,6 +2598,7 @@ class GameEngine {
   loadSector(index) {
     const levelDef = this.levels.loadLevel(index);
     this.renderer.invalidateCache();
+    this.input.clearMovementInputs();
     this.input.resetToggles();
     this.player.reset(levelDef.playerSpawn);
     for (const guard of this.levels.guards) {
@@ -2392,6 +2607,8 @@ class GameEngine {
     this.scoreSystem.resetSectorFlags();
     this.timer.reset();
     this.cautionToneCooldown = 0;
+    this.sensorScrambleTimer = 0;
+    this.activeInteractTarget = null;
   }
 
   restartSector() {
@@ -2426,11 +2643,41 @@ class GameEngine {
     if (this.state === GAME_STATES.PLAYING) {
       this.state = GAME_STATES.PAUSED;
       this.timer.pause();
+      this.input.clearMovementInputs();
       this.showOverlay(GAME_STATES.PAUSED);
     } else if (this.state === GAME_STATES.PAUSED) {
       this.state = GAME_STATES.PLAYING;
       this.timer.start();
       this.hideOverlay();
+    }
+    this.syncHUD();
+  }
+
+  handleInteract() {
+    if (this.state !== GAME_STATES.PLAYING) return;
+    this.audio.unlock();
+    const action = this.levels.findInteractTarget(this.player);
+    if (!action) return;
+
+    if (action.type === "terminal") {
+      action.target.hacked = true;
+      this.renderer.invalidateCache();
+      this.renderer.triggerPulse(
+        action.target.x + action.target.w / 2,
+        action.target.y + action.target.h / 2,
+        "16, 185, 129"
+      );
+      this.sensorScrambleTimer = 6.0;
+      this.scoreSystem.addBonus(150);
+      this.audio.playClear();
+    } else if (action.type === "intel") {
+      action.target.collected = true;
+      this.renderer.triggerPulse(action.target.x, action.target.y, "16, 185, 129");
+      this.scoreSystem.addIntelScore();
+      this.audio.playPickup();
+    } else if (action.type === "cover") {
+      this.input.toggleCrouch();
+      this.audio.playMenuClick();
     }
     this.syncHUD();
   }
@@ -2448,13 +2695,19 @@ class GameEngine {
 
   update(dt) {
     this.levels.update(dt);
+    this.renderer.updateEffects(dt);
     if (this.state === GAME_STATES.MENU && this.menuView === "home") {
       this.menuPreview.updateAndRender(dt);
     }
-    if (this.state !== GAME_STATES.PLAYING) return;
+    if (this.state !== GAME_STATES.PLAYING) {
+      this.activeInteractTarget = null;
+      this.syncControlIndicators();
+      return;
+    }
 
     this.timer.update(dt);
     this.cautionToneCooldown = Math.max(0, this.cautionToneCooldown - dt);
+    this.sensorScrambleTimer = Math.max(0, this.sensorScrambleTimer - dt);
 
     const bounds = {
       width: GAME_CONFIG.WORLD_WIDTH,
@@ -2472,15 +2725,17 @@ class GameEngine {
     for (const obj of this.levels.objectives) {
       if (!obj.collected && CollisionSystem.circleIntersectsCircle(this.player, obj)) {
         obj.collected = true;
+        this.renderer.triggerPulse(obj.x, obj.y, "16, 185, 129");
         this.scoreSystem.addIntelScore();
         this.audio.playPickup();
       }
     }
 
     // Update guards & evaluate stealth alert level
+    const visionScale = this.sensorScrambleTimer > 0 ? 0.78 : 1;
     let maxGuardState = GUARD_STATES.PATROL;
     for (const guard of this.levels.guards) {
-      guard.update(dt, this.player, this.levels.colliders);
+      guard.update(dt, this.player, this.levels.colliders, visionScale);
       if (guard.state === GUARD_STATES.ALERT) {
         maxGuardState = GUARD_STATES.ALERT;
       } else if (
@@ -2500,6 +2755,8 @@ class GameEngine {
     if (maxGuardState === GUARD_STATES.ALERT) {
       this.state = GAME_STATES.CAUGHT;
       this.timer.pause();
+      this.input.clearMovementInputs();
+      this.activeInteractTarget = null;
       this.audio.playAlert();
       this.showOverlay(GAME_STATES.CAUGHT);
       this.syncHUD(GUARD_STATES.ALERT);
@@ -2512,6 +2769,8 @@ class GameEngine {
       CollisionSystem.circleCenterInRect(this.player, this.levels.current.exitZone)
     ) {
       this.timer.pause();
+      this.input.clearMovementInputs();
+      this.activeInteractTarget = null;
       this.scoreSystem.awardSectorClear(
         this.timer.elapsed,
         this.levels.current.parTime,
@@ -2524,11 +2783,39 @@ class GameEngine {
       this.showOverlay(this.state);
     }
 
+    this.activeInteractTarget =
+      this.state === GAME_STATES.PLAYING ? this.levels.findInteractTarget(this.player) : null;
+    this.syncControlIndicators();
     this.syncHUD(maxGuardState);
   }
 
+  syncControlIndicators() {
+    const move = this.input.getMovementVector();
+    const isPlaying = this.state === GAME_STATES.PLAYING;
+    const hasInteract = isPlaying && Boolean(this.activeInteractTarget);
+
+    if (this.dom.indMove) {
+      this.dom.indMove.classList.toggle("is-active", isPlaying && move.hasMoveInput);
+    }
+    if (this.dom.indCrouch) {
+      this.dom.indCrouch.classList.toggle("is-active", isPlaying && move.sneaking);
+    }
+    if (this.dom.indInteract) {
+      this.dom.indInteract.classList.toggle("is-ready", hasInteract);
+    }
+    if (this.dom.btnTouchInteract) {
+      this.dom.btnTouchInteract.classList.toggle("is-ready", hasInteract);
+    }
+  }
+
   render() {
-    this.renderer.renderScene(this.ctx, this.levels, this.player, this.settings.data);
+    this.renderer.renderScene(
+      this.ctx,
+      this.levels,
+      this.player,
+      this.settings.data,
+      this.activeInteractTarget
+    );
   }
 
   syncHUD(guardState = GUARD_STATES.PATROL) {
