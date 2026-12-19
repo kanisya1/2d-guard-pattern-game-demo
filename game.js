@@ -2188,6 +2188,7 @@ const LEVEL_DEFINITIONS = [
     name: "CORE CITADEL",
     parTime: 75,
     timeLimit: 110,
+    requireAllSwitches: true,
     worldWidth: 1280,
     worldHeight: 720,
     playerSpawn: { x: 80, y: 360 },
@@ -2365,6 +2366,174 @@ const LEVEL_DEFINITIONS = [
         pauseDuration: 0.45
       }
     ]
+  },
+  {
+    id: 4,
+    code: "SECTOR 04",
+    name: "OMEGA SANCTUM",
+    parTime: 85,
+    timeLimit: 120,
+    requireAllSwitches: true,
+    worldWidth: 1280,
+    worldHeight: 720,
+    playerSpawn: { x: 80, y: 640 },
+    exitZone: { x: 1170, y: 50, w: 70, h: 70 },
+    corridors: [
+      { x: 34, y: 34, w: 140, h: 652 },
+      { x: 234, y: 34, w: 420, h: 170 },
+      { x: 234, y: 264, w: 420, h: 192 },
+      { x: 234, y: 516, w: 420, h: 170 },
+      { x: 714, y: 34, w: 530, h: 200 },
+      { x: 714, y: 294, w: 530, h: 132 },
+      { x: 714, y: 486, w: 530, h: 200 }
+    ],
+    walls: [
+      { x: 190, y: 16, w: 32, h: 240 },
+      { x: 190, y: 464, w: 32, h: 240 },
+      { x: 222, y: 220, w: 360, h: 32 },
+      { x: 222, y: 468, w: 360, h: 32 },
+      { x: 670, y: 16, w: 32, h: 170 },
+      { x: 670, y: 280, w: 32, h: 160 },
+      { x: 670, y: 534, w: 32, h: 170 },
+      { x: 702, y: 246, w: 340, h: 32 },
+      { x: 702, y: 442, w: 340, h: 32 }
+    ],
+    lockedGates: [
+      { id: "gate-4a", x: 670, y: 186, w: 32, h: 94, label: "OMEGA GATE A" },
+      { id: "gate-4b", x: 670, y: 440, w: 32, h: 94, label: "OMEGA GATE B" }
+    ],
+    movingBarriers: [
+      { id: "barrier-4a", x: 590, y: 222, w: 36, h: 24, axis: "x", range: 44, speed: 1.6, phase: 0.2, label: "BARRIER O1" },
+      { id: "barrier-4b", x: 1050, y: 444, w: 28, h: 42, axis: "y", range: 48, speed: 1.75, phase: 1.4, label: "BARRIER O2" }
+    ],
+    obstacles: [
+      { x: 72, y: 420, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 380, y: 105, w: 54, h: 42, kind: "console", unlocksGate: "gate-4a" },
+      { x: 390, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 380, y: 575, w: 54, h: 42, kind: "console", unlocksGate: "gate-4b" },
+      { x: 850, y: 120, w: 48, h: 48, kind: "crate", pushable: true },
+      { x: 850, y: 550, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-4b" }
+    ],
+    hideZones: [
+      { x: 46, y: 120, w: 62, h: 48, kind: "locker", label: "LOCKER 4A" },
+      { x: 260, y: 140, w: 60, h: 52, kind: "cover", label: "COVER" },
+      { x: 540, y: 330, w: 62, h: 48, kind: "locker", label: "LOCKER 4B" },
+      { x: 760, y: 335, w: 60, h: 52, kind: "cover", label: "COVER" },
+      { x: 1080, y: 140, w: 62, h: 48, kind: "locker", label: "LOCKER 4C" },
+      { x: 1080, y: 550, w: 60, h: 52, kind: "cover", label: "COVER" }
+    ],
+    lights: [
+      { x: 80, y: 640, radius: 165, color: "34, 211, 238", intensity: 0.22 },
+      { x: 410, y: 120, radius: 170, color: "16, 185, 129", intensity: 0.18 },
+      { x: 410, y: 360, radius: 175, color: "56, 189, 248", intensity: 0.18 },
+      { x: 960, y: 360, radius: 185, color: "56, 189, 248", intensity: 0.2 },
+      { x: 1205, y: 85, radius: 175, color: "16, 185, 129", intensity: 0.24 }
+    ],
+    objectives: [
+      { id: "intel-1", x: 100, y: 80 },
+      { id: "intel-2", x: 520, y: 110 },
+      { id: "intel-3", x: 520, y: 600 },
+      { id: "intel-4", x: 960, y: 110 },
+      { id: "intel-5", x: 960, y: 600 },
+      { id: "intel-6", x: 1180, y: 640 }
+    ],
+    laserZones: [
+      { id: "laser-4n", x: 718, y: 120, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.6, offDuration: 1.9, phaseOffset: 0.3, switchId: "sw-4n", label: "LASER N1" },
+      { id: "laser-4c", x: 920, y: 294, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.9, offDuration: 1.8, phaseOffset: 1.1, switchId: "sw-4c", label: "LASER C2" },
+      { id: "laser-4s", x: 718, y: 488, w: 18, h: 112, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 2.0, phaseOffset: 0.8, switchId: "sw-4s", label: "LASER S3" }
+    ],
+    switches: [
+      { id: "sw-4n", x: 618, y: 128, w: 26, h: 26, targetLaserId: "laser-4n", activated: false, label: "LASER SW-N" },
+      { id: "sw-4c", x: 760, y: 300, w: 26, h: 26, targetLaserId: "laser-4c", activated: false, label: "LASER SW-C" },
+      { id: "sw-4s", x: 618, y: 580, w: 26, h: 26, targetLaserId: "laser-4s", activated: false, label: "LASER SW-S" }
+    ],
+    guards: [
+      {
+        id: "s4-west-sentinel",
+        patrolPattern: "vertical",
+        waypoints: [{ x: 145, y: 130 }, { x: 145, y: 570 }],
+        patrolBounds: { x: 40, y: 80, w: 138, h: 540 },
+        patrolMode: "pingpong",
+        speed: 104,
+        turnSpeed: 5.2,
+        fov: Math.PI / 3.0,
+        visionRange: 182,
+        detectionRate: 1.55,
+        suspicionDecay: 0.6,
+        pauseDuration: 0.5
+      },
+      {
+        id: "s4-north-sweep",
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 265, y: 68 }, { x: 615, y: 68 }],
+        patrolBounds: { x: 230, y: 24, w: 425, h: 180 },
+        patrolMode: "pingpong",
+        speed: 118,
+        turnSpeed: 5.4,
+        fov: Math.PI / 3.1,
+        visionRange: 190,
+        detectionRate: 1.65,
+        suspicionDecay: 0.56,
+        pauseDuration: 0.4
+      },
+      {
+        id: "s4-core-loop",
+        patrolPattern: "waypoint-loop",
+        waypoints: [
+          { x: 270, y: 285 },
+          { x: 600, y: 285 },
+          { x: 600, y: 425 },
+          { x: 270, y: 425 }
+        ],
+        patrolBounds: { x: 230, y: 258, w: 425, h: 200 },
+        patrolMode: "loop",
+        speed: 112,
+        turnSpeed: 5.3,
+        fov: Math.PI / 3.0,
+        visionRange: 186,
+        detectionRate: 1.6,
+        suspicionDecay: 0.58,
+        pauseDuration: 0.4
+      },
+      {
+        id: "s4-east-upper",
+        patrolPattern: "waypoint-pingpong",
+        waypoints: [
+          { x: 750, y: 75 },
+          { x: 1120, y: 75 },
+          { x: 1120, y: 200 },
+          { x: 960, y: 200 }
+        ],
+        patrolBounds: { x: 710, y: 24, w: 480, h: 215 },
+        patrolMode: "pingpong",
+        speed: 122,
+        turnSpeed: 5.6,
+        fov: Math.PI / 3.2,
+        visionRange: 195,
+        detectionRate: 1.75,
+        suspicionDecay: 0.54,
+        pauseDuration: 0.4
+      },
+      {
+        id: "s4-east-lower",
+        patrolPattern: "waypoint-pingpong",
+        waypoints: [
+          { x: 750, y: 640 },
+          { x: 1185, y: 640 },
+          { x: 1185, y: 505 },
+          { x: 960, y: 505 }
+        ],
+        patrolBounds: { x: 710, y: 480, w: 535, h: 215 },
+        patrolMode: "pingpong",
+        speed: 120,
+        turnSpeed: 5.5,
+        fov: Math.PI / 3.1,
+        visionRange: 192,
+        detectionRate: 1.72,
+        suspicionDecay: 0.55,
+        pauseDuration: 0.45
+      }
+    ]
   }
 ];
 
@@ -2500,8 +2669,17 @@ class LevelSystem {
     return this.objectives.filter((o) => o.collected).length;
   }
 
+  activatedSwitchCount() {
+    return this.switches.filter((sw) => sw.activated).length;
+  }
+
   allObjectivesCollected() {
-    return this.objectives.every((o) => o.collected);
+    const intelDone = this.objectives.every((o) => o.collected);
+    if (!intelDone) return false;
+    if (this.current && this.current.requireAllSwitches && this.switches.length > 0) {
+      return this.switches.every((sw) => sw.activated);
+    }
+    return true;
   }
 
   findInteractTarget(player) {
@@ -2934,9 +3112,13 @@ class LevelSystem {
 
     // Top-center objective / exit door status beacon
     ctx.save();
+    const swDone = this.activatedSwitchCount();
+    const swTotal = this.switches.length;
     const label = unlocked
       ? "EXIT DOOR OPEN // PROCEED TO EXIT"
-      : `EXIT LOCKED // COLLECT INTEL (${collected}/${total})`;
+      : this.current && this.current.requireAllSwitches && swTotal > 0
+        ? `EXIT LOCKED // INTEL (${collected}/${total}) & SWITCHES (${swDone}/${swTotal})`
+        : `EXIT LOCKED // COLLECT INTEL (${collected}/${total})`;
     ctx.font = "bold 11px Consolas, monospace";
     const textW = ctx.measureText(label).width;
     const pillW = textW + 28;
@@ -4859,7 +5041,11 @@ class GameEngine {
     const totalNum = String(this.levels.totalLevels).padStart(2, "0");
     this.dom.hudLevel.textContent = `${lvlNum} / ${totalNum}`;
 
-    this.dom.hudIntel.textContent = `${this.levels.collectedCount()} / ${this.levels.objectives.length}`;
+    if (this.levels.current && this.levels.current.requireAllSwitches && this.levels.switches.length > 0) {
+      this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} · SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
+    } else {
+      this.dom.hudIntel.textContent = `${this.levels.collectedCount()} / ${this.levels.objectives.length}`;
+    }
     this.dom.hudScore.textContent = this.scoreSystem.formatScore();
     this.dom.hudTimer.textContent = this.timer.formatDisplayTime();
     if (this.dom.hudTimerLabel) {
