@@ -2840,166 +2840,200 @@ const LEVEL_DEFINITIONS = [
     id: 6,
     code: "SECTOR 06",
     name: "CITADEL NEXUS",
-    theme: "apex",
-    parTime: 105,
-    timeLimit: 150,
+    theme: "citadel",
+    parTime: 120,
+    timeLimit: 180,
     requireAllKeys: true,
     requireAllSwitches: true,
-    worldWidth: 1280,
-    worldHeight: 720,
-    playerSpawn: { x: 80, y: 360 },
-    exitZone: { x: 1170, y: 325, w: 70, h: 70 },
+    worldWidth: 1440,
+    worldHeight: 800,
+    playerSpawn: { x: 84, y: 400 },
+    exitZone: { x: 1330, y: 365, w: 70, h: 70 },
     zoneLabels: [
-      { text: "ZONE A // ENTRY LOCK", x: 54, y: 52 },
-      { text: "ZONE B // NORTH CONDUIT", x: 310, y: 52 },
-      { text: "ZONE C // SOUTH CONDUIT", x: 310, y: 534 },
-      { text: "ZONE D // NEXUS ATRIUM", x: 640, y: 52 },
-      { text: "ZONE E // CITADEL EXIT", x: 1010, y: 312 }
+      { text: "ROOM A // ENTRY AIRLOCK", x: 106, y: 52 },
+      { text: "ROOM B // BIOMETRIC LAB", x: 394, y: 52 },
+      { text: "ROOM D // OVERWATCH HALL", x: 394, y: 312 },
+      { text: "ROOM C // HOLDING ARCHIVE", x: 394, y: 584 },
+      { text: "ROOM E // MAINFRAME ATRIUM", x: 760, y: 52 },
+      { text: "ROOM F // CRYPT SECURITY N", x: 1102, y: 52 },
+      { text: "ROOM G // ARMORY VAULT S", x: 1102, y: 448 },
+      { text: "ROOM H // HELIPAD EXIT", x: 1358, y: 52 }
     ],
     corridors: [
-      { x: 34, y: 34, w: 140, h: 652 },
-      { x: 234, y: 34, w: 310, h: 185 },
-      { x: 234, y: 268, w: 310, h: 184 },
-      { x: 234, y: 502, w: 310, h: 184 },
-      { x: 604, y: 34, w: 280, h: 652 },
-      { x: 944, y: 34, w: 300, h: 652 }
+      { x: 32, y: 32, w: 148, h: 736 },
+      { x: 244, y: 32, w: 300, h: 200 },
+      { x: 244, y: 296, w: 300, h: 208 },
+      { x: 244, y: 568, w: 300, h: 200 },
+      { x: 608, y: 32, w: 304, h: 736 },
+      { x: 976, y: 32, w: 252, h: 336 },
+      { x: 976, y: 432, w: 252, h: 336 },
+      { x: 1292, y: 32, w: 116, h: 736 }
     ],
     walls: [
-      { x: 190, y: 16, w: 32, h: 240 },
-      { x: 190, y: 464, w: 32, h: 240 },
-      { x: 222, y: 224, w: 322, h: 32 },
-      { x: 222, y: 464, w: 322, h: 32 },
-      { x: 560, y: 16, w: 32, h: 170 },
-      { x: 560, y: 294, w: 32, h: 132 },
-      { x: 560, y: 534, w: 32, h: 170 },
-      { x: 900, y: 16, w: 32, h: 274 },
-      { x: 900, y: 430, w: 32, h: 274 }
+      // Vertical Divider 1 (x: 196..228) - center opening y: 270..530
+      { x: 196, y: 16, w: 32, h: 254 },
+      { x: 196, y: 530, w: 32, h: 254 },
+      // Horizontal Dividers between B/D and D/C (x: 228..560) with center doorways x: 356..464
+      { x: 228, y: 248, w: 128, h: 32 },
+      { x: 464, y: 248, w: 96, h: 32 },
+      { x: 228, y: 520, w: 128, h: 32 },
+      { x: 464, y: 520, w: 96, h: 32 },
+      // Vertical Divider 2 (x: 560..592) - gates at 140..248 and 552..660, open center 330..470
+      { x: 560, y: 16, w: 32, h: 124 },
+      { x: 560, y: 248, w: 32, h: 82 },
+      { x: 560, y: 470, w: 32, h: 82 },
+      { x: 560, y: 660, w: 32, h: 124 },
+      // Vertical Divider 3 (x: 928..960) - gate-6c at 160..272, open south pathway 528..640
+      { x: 928, y: 16, w: 32, h: 144 },
+      { x: 928, y: 272, w: 32, h: 256 },
+      { x: 928, y: 640, w: 32, h: 144 },
+      // Horizontal Divider between Crypt N (F) & Armory S (G), leaving foyer x: 1124..1244 open
+      { x: 960, y: 384, w: 164, h: 32 },
+      // Vertical Divider 4 (x: 1244..1276) - final Citadel gate at 328..472
+      { x: 1244, y: 16, w: 32, h: 312 },
+      { x: 1244, y: 472, w: 32, h: 312 }
     ],
     lockedGates: [
-      { id: "gate-6a", x: 560, y: 186, w: 32, h: 108, label: "NEXUS DOOR A" },
-      { id: "gate-6b", x: 560, y: 426, w: 32, h: 108, label: "NEXUS DOOR B" },
-      { id: "gate-6c", x: 900, y: 290, w: 32, h: 140, label: "CITADEL GATE" }
+      { id: "gate-6a", x: 560, y: 140, w: 32, h: 108, label: "APEX SEAL A" },
+      { id: "gate-6b", x: 560, y: 552, w: 32, h: 108, label: "APEX SEAL B" },
+      { id: "gate-6c", x: 928, y: 160, w: 32, h: 112, label: "CRYPT DOOR" },
+      { id: "gate-6d", x: 1244, y: 328, w: 32, h: 144, label: "CITADEL VAULT" }
     ],
     keys: [
-      { id: "key-6a", x: 380, y: 118, unlocksGate: "gate-6a", label: "KEY A", color: "#fbbf24" },
-      { id: "key-6b", x: 380, y: 602, unlocksGate: "gate-6b", label: "KEY B", color: "#38bdf8" },
-      { id: "key-6c", x: 745, y: 115, unlocksGate: "gate-6c", label: "KEY C", color: "#a78bfa" }
+      { id: "key-6a", x: 320, y: 120, unlocksGate: "gate-6a", label: "KEY A", color: "#fbbf24" },
+      { id: "key-6b", x: 320, y: 680, unlocksGate: "gate-6b", label: "KEY B", color: "#38bdf8" },
+      { id: "key-6c", x: 760, y: 125, unlocksGate: "gate-6c", label: "KEY C", color: "#a78bfa" },
+      { id: "key-6d", x: 1065, y: 695, unlocksGate: "gate-6d", label: "CITADEL KEY", color: "#f43f5e" }
     ],
     movingBarriers: [
-      { id: "barrier-6a", x: 194, y: 268, w: 24, h: 42, axis: "y", pattern: "pingpong", range: 110, speed: 1.55, phase: 0, label: "BARRIER N1" },
-      { id: "barrier-6b", x: 715, y: 465, w: 44, h: 22, axis: "x", pattern: "pulse", range: 66, speed: 1.5, phase: 1.0, label: "BARRIER N2" },
-      { id: "barrier-6c", x: 1030, y: 165, w: 28, h: 28, pattern: "patrol-rect", rangeX: 110, rangeY: 90, speed: 1.05, phase: 0.4, label: "DRONE N3" }
+      { id: "barrier-6a", x: 200, y: 286, w: 24, h: 48, axis: "y", pattern: "pingpong", range: 170, speed: 1.5, phase: 0.1, label: "SEAL BARRIER" },
+      { id: "barrier-6b", x: 734, y: 495, w: 52, h: 22, axis: "x", pattern: "pulse", range: 96, speed: 1.45, phase: 0.9, label: "NEXUS SWEEP" },
+      { id: "barrier-6c", x: 1030, y: 130, w: 28, h: 28, pattern: "patrol-rect", rangeX: 110, rangeY: 110, speed: 1.05, phase: 0.4, label: "CRYPT DRONE" },
+      { id: "barrier-6d", x: 1020, y: 505, w: 46, h: 22, axis: "x", pattern: "sine", range: 120, speed: 1.55, phase: 1.6, label: "ARMORY SLIDE" }
     ],
     obstacles: [
-      { x: 70, y: 185, w: 46, h: 46, kind: "crate", pushable: true },
-      { x: 365, y: 335, w: 48, h: 48, kind: "pillar" },
-      { x: 720, y: 335, w: 48, h: 48, kind: "pillar" },
-      { x: 715, y: 580, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-6b" },
-      { x: 1030, y: 530, w: 48, h: 48, kind: "pillar" }
+      { x: 64, y: 180, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 64, y: 575, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 280, y: 376, w: 48, h: 48, kind: "crate", pushable: true },
+      { x: 465, y: 376, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-6a" },
+      { x: 736, y: 376, w: 48, h: 48, kind: "pillar" },
+      { x: 733, y: 632, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-6b" },
+      { x: 1165, y: 270, w: 44, h: 44, kind: "pillar" },
+      { x: 1165, y: 495, w: 44, h: 44, kind: "pillar" }
     ],
     hideZones: [
-      { x: 48, y: 530, w: 62, h: 48, kind: "locker", label: "LOCKER 6A" },
-      { x: 256, y: 138, w: 58, h: 50, kind: "cover", label: "COVER" },
-      { x: 478, y: 336, w: 62, h: 48, kind: "locker", label: "LOCKER 6B" },
-      { x: 632, y: 245, w: 58, h: 50, kind: "cover", label: "COVER" },
-      { x: 965, y: 130, w: 62, h: 48, kind: "locker", label: "LOCKER 6C" },
-      { x: 965, y: 535, w: 62, h: 48, kind: "locker", label: "LOCKER 6D" }
+      { x: 46, y: 685, w: 62, h: 48, kind: "locker", label: "LOCKER 6A" },
+      { x: 256, y: 162, w: 58, h: 50, kind: "cover", label: "LAB COVER" },
+      { x: 478, y: 162, w: 62, h: 48, kind: "locker", label: "LOCKER 6B" },
+      { x: 478, y: 582, w: 62, h: 48, kind: "locker", label: "LOCKER 6C" },
+      { x: 624, y: 255, w: 58, h: 50, kind: "cover", label: "ATRIUM COVER" },
+      { x: 836, y: 255, w: 62, h: 48, kind: "locker", label: "LOCKER 6D" },
+      { x: 990, y: 290, w: 62, h: 48, kind: "locker", label: "LOCKER 6E" },
+      { x: 990, y: 615, w: 58, h: 50, kind: "cover", label: "VAULT COVER" }
     ],
     lights: [
-      { x: 80, y: 360, radius: 170, color: "34, 211, 238", intensity: 0.22 },
-      { x: 380, y: 118, radius: 170, color: "245, 158, 11", intensity: 0.18 },
-      { x: 745, y: 360, radius: 220, color: "167, 139, 250", intensity: 0.24 },
-      { x: 1205, y: 360, radius: 195, color: "16, 185, 129", intensity: 0.26 }
+      { x: 84, y: 400, radius: 185, color: "251, 191, 36", intensity: 0.2 },
+      { x: 394, y: 130, radius: 185, color: "244, 63, 94", intensity: 0.16 },
+      { x: 394, y: 670, radius: 185, color: "56, 189, 248", intensity: 0.16 },
+      { x: 760, y: 400, radius: 265, color: "244, 63, 94", intensity: 0.22 },
+      { x: 760, y: 125, radius: 170, color: "167, 139, 250", intensity: 0.18 },
+      { x: 1102, y: 190, radius: 195, color: "244, 63, 94", intensity: 0.18 },
+      { x: 1102, y: 610, radius: 195, color: "251, 191, 36", intensity: 0.18 },
+      { x: 1365, y: 400, radius: 225, color: "16, 185, 129", intensity: 0.3 }
     ],
     objectives: [
-      { id: "intel-1", x: 100, y: 80 },
-      { id: "intel-2", x: 100, y: 640 },
-      { id: "intel-3", x: 390, y: 295 },
-      { id: "intel-4", x: 745, y: 225 },
-      { id: "intel-5", x: 1135, y: 115 },
-      { id: "intel-6", x: 1135, y: 605 }
+      { id: "intel-1", x: 106, y: 92 },
+      { id: "intel-2", x: 106, y: 705 },
+      { id: "intel-3", x: 488, y: 112 },
+      { id: "intel-4", x: 760, y: 245 },
+      { id: "intel-5", x: 1185, y: 112 },
+      { id: "intel-6", x: 1185, y: 690 }
     ],
     bonusItems: [
-      { id: "bonus-6a", x: 64, y: 290, points: 150, label: "SHARD" },
-      { id: "bonus-6b", x: 495, y: 115, points: 175, label: "TOKEN" },
-      { id: "bonus-6c", x: 825, y: 635, points: 200, label: "CORE" },
-      { id: "bonus-6d", x: 1185, y: 210, points: 250, label: "NEXUS" }
+      { id: "bonus-6a", x: 488, y: 690, points: 150, label: "CIPHER" },
+      { id: "bonus-6b", x: 266, y: 465, points: 150, label: "TOKEN" },
+      { id: "bonus-6c", x: 870, y: 705, points: 175, label: "CORE" },
+      { id: "bonus-6d", x: 1005, y: 115, points: 200, label: "RELIC" },
+      { id: "bonus-6e", x: 1358, y: 120, points: 250, label: "CROWN" }
     ],
     laserZones: [
-      { id: "laser-6n", x: 960, y: 235, w: 18, h: 80, orientation: "vertical", active: true, onDuration: 2.3, offDuration: 1.7, phaseOffset: 0.3, switchId: "sw-6n", label: "LASER N1" },
-      { id: "laser-6s", x: 960, y: 405, w: 18, h: 80, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 1.6, phaseOffset: 1.0, switchId: "sw-6s", label: "LASER N2" }
+      { id: "laser-6w", x: 567, y: 334, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.3, offDuration: 1.8, phaseOffset: 0.2, switchId: "sw-6w", label: "LASER W1" },
+      { id: "laser-6n", x: 642, y: 196, w: 236, h: 16, orientation: "horizontal", active: true, onDuration: 2.5, offDuration: 1.9, phaseOffset: 0.8, switchId: "sw-6n", label: "LASER N2" },
+      { id: "laser-6s", x: 935, y: 532, w: 18, h: 104, orientation: "vertical", active: true, onDuration: 2.4, offDuration: 1.7, phaseOffset: 1.3, switchId: "sw-6s", label: "LASER S3" },
+      { id: "laser-6v", x: 1298, y: 260, w: 106, h: 16, orientation: "horizontal", active: true, onDuration: 2.2, offDuration: 1.9, phaseOffset: 0.5, switchId: "sw-6n", label: "HELIPAD V" }
     ],
     switches: [
-      { id: "sw-6n", x: 835, y: 180, w: 26, h: 26, targetLaserId: "laser-6n", activated: false, label: "LASER SW-N" },
-      { id: "sw-6s", x: 835, y: 510, w: 26, h: 26, targetLaserId: "laser-6s", activated: false, label: "LASER SW-S" }
+      { id: "sw-6w", x: 265, y: 315, w: 26, h: 26, targetLaserId: "laser-6w", activated: false, label: "SW-WEST" },
+      { id: "sw-6n", x: 862, y: 92, w: 26, h: 26, targetLaserId: "laser-6n", activated: false, label: "SW-NORTH" },
+      { id: "sw-6s", x: 862, y: 575, w: 26, h: 26, targetLaserId: "laser-6s", activated: false, label: "SW-SOUTH" }
     ],
     guards: [
       {
-        id: "s6-west-watch",
+        id: "s6-airlock-watch",
         aiProfile: "advanced",
-        radioRadius: 260,
-        investigateDuration: 3.3,
-        scanSweep: 0.56,
+        radioRadius: 270,
+        investigateDuration: 3.2,
+        scanSweep: 0.58,
         patrolPattern: "vertical",
-        waypoints: [{ x: 142, y: 100 }, { x: 142, y: 615 }],
-        patrolBounds: { x: 40, y: 60, w: 138, h: 590 },
+        waypoints: [{ x: 146, y: 110 }, { x: 146, y: 690 }],
+        patrolBounds: { x: 40, y: 60, w: 142, h: 660 },
         patrolMode: "pingpong",
-        speed: 110,
+        speed: 112,
         turnSpeed: 5.5,
         fov: Math.PI / 2.9,
-        visionRange: 182,
+        visionRange: 186,
         detectionRate: 1.55,
         suspicionDecay: 0.56,
         pauseDuration: 0.44
       },
       {
-        id: "s6-south-stalker",
+        id: "s6-archive-stalker",
         aiProfile: "advanced",
         radioRadius: 270,
-        investigateDuration: 3.4,
+        investigateDuration: 3.3,
         scanSweep: 0.6,
         patrolPattern: "horizontal",
-        waypoints: [{ x: 260, y: 640 }, { x: 515, y: 640 }],
-        patrolBounds: { x: 234, y: 510, w: 320, h: 170 },
+        waypoints: [{ x: 275, y: 668 }, { x: 520, y: 668 }],
+        patrolBounds: { x: 244, y: 568, w: 300, h: 190 },
         patrolMode: "pingpong",
         speed: 116,
         turnSpeed: 5.6,
         fov: Math.PI / 2.95,
-        visionRange: 190,
-        detectionRate: 1.6,
+        visionRange: 192,
+        detectionRate: 1.62,
         suspicionDecay: 0.54,
         pauseDuration: 0.42
       },
       {
-        id: "s6-atrium-vertical",
+        id: "s6-atrium-sentinel",
         aiProfile: "advanced",
-        radioRadius: 290,
+        radioRadius: 300,
         investigateDuration: 3.5,
-        scanSweep: 0.62,
+        scanSweep: 0.64,
         patrolPattern: "vertical",
-        waypoints: [{ x: 645, y: 85 }, { x: 645, y: 635 }],
-        patrolBounds: { x: 606, y: 46, w: 120, h: 620 },
+        waypoints: [{ x: 648, y: 88 }, { x: 648, y: 710 }],
+        patrolBounds: { x: 610, y: 50, w: 116, h: 695 },
         patrolMode: "pingpong",
         speed: 122,
         turnSpeed: 5.7,
         fov: Math.PI / 3.0,
-        visionRange: 204,
+        visionRange: 208,
         detectionRate: 1.72,
         suspicionDecay: 0.52,
         pauseDuration: 0.4
       },
       {
-        id: "s6-atrium-cross",
+        id: "s6-atrium-sweep",
         aiProfile: "advanced",
-        radioRadius: 290,
+        radioRadius: 300,
         investigateDuration: 3.5,
-        scanSweep: 0.62,
+        scanSweep: 0.64,
         patrolPattern: "horizontal",
-        waypoints: [{ x: 640, y: 425 }, { x: 855, y: 425 }],
-        patrolBounds: { x: 608, y: 390, w: 270, h: 75 },
+        waypoints: [{ x: 642, y: 455 }, { x: 880, y: 455 }],
+        patrolBounds: { x: 610, y: 420, w: 292, h: 80 },
         patrolMode: "pingpong",
         speed: 126,
-        turnSpeed: 5.7,
+        turnSpeed: 5.8,
         fov: Math.PI / 3.0,
         visionRange: 214,
         detectionRate: 1.8,
@@ -3007,26 +3041,44 @@ const LEVEL_DEFINITIONS = [
         pauseDuration: 0.38
       },
       {
-        id: "s6-nexus-guard",
+        id: "s6-crypt-hunter",
         aiProfile: "advanced",
         radioRadius: 310,
-        investigateDuration: 3.7,
+        investigateDuration: 3.6,
         scanSweep: 0.66,
         patrolPattern: "waypoint-loop",
         waypoints: [
-          { x: 1020, y: 290 },
-          { x: 1140, y: 290 },
-          { x: 1140, y: 430 },
-          { x: 1020, y: 430 }
+          { x: 1005, y: 88 },
+          { x: 1190, y: 88 },
+          { x: 1190, y: 215 },
+          { x: 1005, y: 215 }
         ],
-        patrolBounds: { x: 985, y: 260, w: 185, h: 200 },
+        patrolBounds: { x: 978, y: 52, w: 245, h: 205 },
         patrolMode: "loop",
+        speed: 130,
+        turnSpeed: 5.8,
+        fov: Math.PI / 3.0,
+        visionRange: 222,
+        detectionRate: 1.85,
+        suspicionDecay: 0.48,
+        pauseDuration: 0.34
+      },
+      {
+        id: "s6-vault-warden",
+        aiProfile: "advanced",
+        radioRadius: 320,
+        investigateDuration: 3.8,
+        scanSweep: 0.68,
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 1005, y: 575 }, { x: 1195, y: 575 }],
+        patrolBounds: { x: 978, y: 520, w: 248, h: 120 },
+        patrolMode: "pingpong",
         speed: 132,
         turnSpeed: 5.9,
         fov: Math.PI / 3.0,
-        visionRange: 232,
+        visionRange: 228,
         detectionRate: 1.9,
-        suspicionDecay: 0.48,
+        suspicionDecay: 0.46,
         pauseDuration: 0.32
       }
     ]
@@ -3440,13 +3492,19 @@ class LevelSystem {
     const W = this.worldWidth;
     const H = this.worldHeight;
     const step = GAME_CONFIG.GRID_SIZE;
-    const isApex = Boolean(this.current && this.current.theme === "apex");
+    const theme = this.current ? this.current.theme : "";
+    const isApex = theme === "apex";
+    const isCitadel = theme === "citadel";
 
-    ctx.fillStyle = isApex ? "#080712" : "#060a11";
+    ctx.fillStyle = isCitadel ? "#0b070d" : isApex ? "#080712" : "#060a11";
     ctx.fillRect(0, 0, W, H);
 
     // Subtle tactical blueprint grid
-    ctx.strokeStyle = isApex ? "rgba(167, 139, 250, 0.065)" : "rgba(34, 211, 238, 0.05)";
+    ctx.strokeStyle = isCitadel
+      ? "rgba(244, 63, 94, 0.065)"
+      : isApex
+        ? "rgba(167, 139, 250, 0.065)"
+        : "rgba(34, 211, 238, 0.05)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = step; x < W; x += step) {
@@ -3461,15 +3519,25 @@ class LevelSystem {
 
     // Recessed corridor plates & walkway trim
     for (const cor of this.corridors) {
-      ctx.fillStyle = isApex ? "rgba(24, 18, 46, 0.62)" : "rgba(15, 25, 39, 0.58)";
+      ctx.fillStyle = isCitadel
+        ? "rgba(38, 16, 26, 0.62)"
+        : isApex
+          ? "rgba(24, 18, 46, 0.62)"
+          : "rgba(15, 25, 39, 0.58)";
       ctx.fillRect(cor.x, cor.y, cor.w, cor.h);
-      ctx.strokeStyle = isApex ? "rgba(192, 132, 252, 0.16)" : "rgba(34, 211, 238, 0.09)";
+      ctx.strokeStyle = isCitadel
+        ? "rgba(251, 191, 36, 0.16)"
+        : isApex
+          ? "rgba(192, 132, 252, 0.16)"
+          : "rgba(34, 211, 238, 0.09)";
       ctx.lineWidth = 1;
       ctx.strokeRect(cor.x + 0.5, cor.y + 0.5, cor.w - 1, cor.h - 1);
 
       // Subtle centerline guide inside corridors
       ctx.save();
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      ctx.strokeStyle = isCitadel
+        ? "rgba(251, 191, 36, 0.09)"
+        : "rgba(148, 163, 184, 0.07)";
       ctx.setLineDash([8, 10]);
       ctx.beginPath();
       if (cor.w >= cor.h) {
@@ -3482,6 +3550,26 @@ class LevelSystem {
         ctx.lineTo(cx, cor.y + cor.h - 12);
       }
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Extraction helipad markings for the final Citadel mission
+    if (isCitadel && this.current && this.current.exitZone) {
+      const ex = this.current.exitZone;
+      const cx = ex.x + ex.w / 2;
+      const cy = ex.y + ex.h / 2;
+      ctx.save();
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.2)";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
   }
@@ -3776,26 +3864,45 @@ class LevelSystem {
   }
 
   renderWalls(ctx) {
-    const isApex = Boolean(this.current && this.current.theme === "apex");
+    const theme = this.current ? this.current.theme : "";
+    const isApex = theme === "apex";
+    const isCitadel = theme === "citadel";
     ctx.save();
-    // Subtle reactor core ring & zone labels for Level 5 unique atmosphere
-    if (isApex) {
+    // Subtle reactor core ring & zone labels for Level 5 / Level 6 unique atmosphere
+    if (isApex || isCitadel) {
       ctx.save();
-      ctx.strokeStyle = "rgba(167, 139, 250, 0.16)";
+      const ringCenter = isCitadel ? { x: 760, y: 400 } : { x: 739, y: 359 };
+      ctx.strokeStyle = isCitadel
+        ? "rgba(244, 63, 94, 0.22)"
+        : "rgba(167, 139, 250, 0.16)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(739, 359, 68, 0, Math.PI * 2);
+      ctx.arc(ringCenter.x, ringCenter.y, isCitadel ? 84 : 68, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.12)";
+      ctx.strokeStyle = isCitadel
+        ? "rgba(251, 191, 36, 0.18)"
+        : "rgba(34, 211, 238, 0.12)";
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.arc(739, 359, 96, 0, Math.PI * 2);
+      ctx.arc(ringCenter.x, ringCenter.y, isCitadel ? 124 : 96, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+      if (isCitadel) {
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.12)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ringCenter.x - 140, ringCenter.y);
+        ctx.lineTo(ringCenter.x + 140, ringCenter.y);
+        ctx.moveTo(ringCenter.x, ringCenter.y - 140);
+        ctx.lineTo(ringCenter.x, ringCenter.y + 140);
+        ctx.stroke();
+      }
       if (this.current && Array.isArray(this.current.zoneLabels)) {
         ctx.font = "bold 10px Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillStyle = "rgba(196, 181, 253, 0.42)";
+        ctx.fillStyle = isCitadel
+          ? "rgba(251, 191, 36, 0.5)"
+          : "rgba(196, 181, 253, 0.42)";
         for (const zl of this.current.zoneLabels) {
           ctx.fillText(zl.text, zl.x, zl.y);
         }
@@ -3811,18 +3918,29 @@ class LevelSystem {
 
     for (const wall of this.walls) {
       const grad = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.h);
-      grad.addColorStop(0, isApex ? "#21183a" : "#1a283b");
-      grad.addColorStop(1, isApex ? "#120e22" : "#101927");
+      if (isCitadel) {
+        grad.addColorStop(0, "#2b141e");
+        grad.addColorStop(1, "#140a10");
+      } else {
+        grad.addColorStop(0, isApex ? "#21183a" : "#1a283b");
+        grad.addColorStop(1, isApex ? "#120e22" : "#101927");
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
       // Inner structural bevel & crisp collision boundary outline
-      ctx.strokeStyle = isApex ? "rgba(167, 139, 250, 0.42)" : "rgba(34, 211, 238, 0.34)";
+      ctx.strokeStyle = isCitadel
+        ? "rgba(244, 63, 94, 0.46)"
+        : isApex
+          ? "rgba(167, 139, 250, 0.42)"
+          : "rgba(34, 211, 238, 0.34)";
       ctx.lineWidth = 1.25;
       ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
 
       if (wall.w > 24 && wall.h > 24) {
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
+        ctx.strokeStyle = isCitadel
+          ? "rgba(251, 191, 36, 0.14)"
+          : "rgba(148, 163, 184, 0.1)";
         ctx.strokeRect(wall.x + 4.5, wall.y + 4.5, wall.w - 9, wall.h - 9);
       }
     }
