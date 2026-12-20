@@ -1227,6 +1227,12 @@ class Guard {
     this.detectionRate = config.detectionRate ?? 1.45;
     this.suspicionDecay = config.suspicionDecay ?? 0.65;
     this.pauseDuration = config.pauseDuration ?? 0.55;
+    this.aiProfile = config.aiProfile || "standard";
+    const isAdvanced = this.aiProfile === "advanced";
+    this.radioRadius = config.radioRadius ?? (isAdvanced ? 260 : 0);
+    this.investigateDuration = config.investigateDuration ?? (isAdvanced ? 3.2 : 2.2);
+    this.scanSweep = config.scanSweep ?? (isAdvanced ? 0.58 : 0.24);
+    this.investigateSpeedFactor = config.investigateSpeedFactor ?? (isAdvanced ? 1.08 : 0.72);
     this.patrolPattern = config.patrolPattern || (config.patrolMode === "pingpong" ? "waypoint-pingpong" : "waypoint-loop");
     this.patrolMode =
       config.patrolMode ||
@@ -1318,7 +1324,25 @@ class Guard {
     this.lastSeenX = null;
     this.lastSeenY = null;
     this.investigateTimer = 0;
+    this.searchScanTimer = 0;
+    this.radioCooldown = 0;
     this.visionPolygon = [];
+  }
+
+  /**
+   * Receives a tactical radio ping from a nearby guard who spotted the operative.
+   * Transitions the guard into cautious investigation without causing instant capture.
+   */
+  receiveRadioAlert(x, y, suspicionLevel = 0.45) {
+    if (this.state === GUARD_STATES.ALERT) return;
+    if (this.suspicion < suspicionLevel) {
+      this.suspicion = Math.min(0.82, suspicionLevel);
+    }
+    this.state = GUARD_STATES.SUSPICIOUS;
+    this.lastSeenX = x;
+    this.lastSeenY = y;
+    this.investigateTimer = Math.max(this.investigateTimer, this.investigateDuration);
+    this.pauseTimer = 0;
   }
 
   peekNextWaypointIndex() {
@@ -1425,6 +1449,7 @@ class Guard {
   update(dt, player, walls, visionScale = 1, otherGuards = []) {
     const target = this.waypoints[this.waypointIndex];
     this.idlePhase += dt * 2.4;
+    this.radioCooldown = Math.max(0, this.radioCooldown - dt);
 
     // Check vision cone and physical contact against player (closed lockers conceal completely)
     const activeMaxRange = this.visionRange * visionScale;
@@ -1462,7 +1487,20 @@ class Guard {
       this.state = this.suspicion >= 1 ? GUARD_STATES.ALERT : GUARD_STATES.SUSPICIOUS;
       this.lastSeenX = player.x;
       this.lastSeenY = player.y;
-      this.investigateTimer = 2.2;
+      this.investigateTimer = this.investigateDuration;
+      this.searchScanTimer = 0;
+
+      // Advanced guards broadcast cautious radio alerts to nearby teammates
+      if (this.radioRadius > 0 && this.suspicion >= 0.42 && this.radioCooldown <= 0 && otherGuards.length > 0) {
+        this.radioCooldown = 1.6;
+        for (const other of otherGuards) {
+          if (other === this || other.aiProfile !== "advanced") continue;
+          const mateDist = Math.hypot(other.x - this.x, other.y - this.y);
+          if (mateDist <= this.radioRadius) {
+            other.receiveRadioAlert(player.x, player.y, Math.min(0.55, this.suspicion * 0.72));
+          }
+        }
+      }
 
       // Smoothly turn toward spotted operative
       const lookAngle = Math.atan2(player.y - this.y, player.x - this.x);
@@ -1505,7 +1543,12 @@ class Guard {
         if (!coneCheck.visible) {
           const nextPt = this.waypoints[this.waypointIndex];
           const baseNextAngle = Math.atan2(nextPt.y - this.y, nextPt.x - this.x);
-          const scanSweep = Math.sin(this.pauseTimer * 4.5) * 0.24;
+          const scanFreq = this.searchScanTimer > 0 ? 6.2 : 4.5;
+          const scanAmp = this.searchScanTimer > 0 ? Math.max(this.scanSweep, 0.75) : this.scanSweep;
+          if (this.searchScanTimer > 0) {
+            this.searchScanTimer = Math.max(0, this.searchScanTimer - dt);
+          }
+          const scanSweep = Math.sin(this.pauseTimer * scanFreq) * scanAmp;
           const desiredLook = CollisionSystem.normalizeAngle(baseNextAngle + scanSweep);
           const diff = CollisionSystem.normalizeAngle(desiredLook - this.angle);
           this.angle = CollisionSystem.normalizeAngle(
@@ -1522,7 +1565,12 @@ class Guard {
             this.investigateTimer = 0;
             this.lastSeenX = null;
             this.lastSeenY = null;
-            this.pauseTimer = 0.35;
+            if (this.aiProfile === "advanced") {
+              this.pauseTimer = 0.85;
+              this.searchScanTimer = 0.85;
+            } else {
+              this.pauseTimer = 0.35;
+            }
           } else {
             this.x = target.x;
             this.y = target.y;
@@ -1567,7 +1615,7 @@ class Guard {
           const accelFactor = 0.35 + 0.65 * this.moveRamp;
           const alignFactor = 0.55 + 0.45 * Math.max(0, Math.cos(CollisionSystem.normalizeAngle(steerAngle - this.angle)));
           const arrivalFactor = dist < 30 ? Math.max(0.38, dist / 30) : 1;
-          const paceMultiplier = this.state === GUARD_STATES.SUSPICIOUS ? 0.72 : 1;
+          const paceMultiplier = this.state === GUARD_STATES.SUSPICIOUS ? this.investigateSpeedFactor : 1;
           const desiredSpeed = this.speed * accelFactor * alignFactor * arrivalFactor * paceMultiplier;
 
           targetVx = steerX * desiredSpeed;
@@ -2634,7 +2682,8 @@ const LEVEL_DEFINITIONS = [
       { id: "barrier-5a", x: 194, y: 268, w: 24, h: 42, axis: "y", pattern: "pulse", range: 52, speed: 1.45, phase: 0.3, label: "BARRIER X1" },
       { id: "barrier-5b", x: 710, y: 470, w: 42, h: 24, axis: "x", pattern: "pingpong", range: 58, speed: 1.65, phase: 1.2, label: "BARRIER X2" },
       { id: "barrier-5c", x: 496, y: 56, w: 20, h: 44, axis: "y", pattern: "sine", range: 86, speed: 1.5, phase: 0.8, label: "BARRIER X3" },
-      { id: "barrier-5d", x: 800, y: 112, w: 26, h: 26, pattern: "patrol-rect", rangeX: 48, rangeY: 72, speed: 0.9, phase: 0, label: "DRONE X4" }
+      { id: "barrier-5d", x: 800, y: 112, w: 26, h: 26, pattern: "patrol-rect", rangeX: 48, rangeY: 72, speed: 0.9, phase: 0, label: "DRONE X4" },
+      { id: "barrier-5e", x: 1085, y: 525, w: 38, h: 22, axis: "x", pattern: "pulse", range: 90, speed: 1.35, phase: 0.5, label: "BARRIER X5" }
     ],
     obstacles: [
       { x: 72, y: 180, w: 46, h: 46, kind: "crate", pushable: true },
@@ -2692,6 +2741,10 @@ const LEVEL_DEFINITIONS = [
     guards: [
       {
         id: "s5-west-sentinel",
+        aiProfile: "advanced",
+        radioRadius: 240,
+        investigateDuration: 3.1,
+        scanSweep: 0.52,
         patrolPattern: "vertical",
         waypoints: [{ x: 142, y: 110 }, { x: 142, y: 600 }],
         patrolBounds: { x: 40, y: 60, w: 138, h: 590 },
@@ -2705,7 +2758,29 @@ const LEVEL_DEFINITIONS = [
         pauseDuration: 0.48
       },
       {
+        id: "s5-south-interceptor",
+        aiProfile: "advanced",
+        radioRadius: 250,
+        investigateDuration: 3.2,
+        scanSweep: 0.56,
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 260, y: 642 }, { x: 515, y: 642 }],
+        patrolBounds: { x: 234, y: 520, w: 320, h: 162 },
+        patrolMode: "pingpong",
+        speed: 110,
+        turnSpeed: 5.5,
+        fov: Math.PI / 3.0,
+        visionRange: 184,
+        detectionRate: 1.55,
+        suspicionDecay: 0.56,
+        pauseDuration: 0.44
+      },
+      {
         id: "s5-mid-vertical",
+        aiProfile: "advanced",
+        radioRadius: 280,
+        investigateDuration: 3.4,
+        scanSweep: 0.6,
         patrolPattern: "vertical",
         waypoints: [{ x: 645, y: 90 }, { x: 645, y: 630 }],
         patrolBounds: { x: 610, y: 50, w: 120, h: 610 },
@@ -2720,6 +2795,10 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s5-hub-horizontal",
+        aiProfile: "advanced",
+        radioRadius: 280,
+        investigateDuration: 3.4,
+        scanSweep: 0.6,
         patrolPattern: "horizontal",
         waypoints: [{ x: 635, y: 420 }, { x: 845, y: 420 }],
         patrolBounds: { x: 610, y: 390, w: 260, h: 70 },
@@ -2734,6 +2813,10 @@ const LEVEL_DEFINITIONS = [
       },
       {
         id: "s5-east-loop",
+        aiProfile: "advanced",
+        radioRadius: 300,
+        investigateDuration: 3.6,
+        scanSweep: 0.64,
         patrolPattern: "waypoint-loop",
         waypoints: [
           { x: 1015, y: 315 },
@@ -2750,6 +2833,201 @@ const LEVEL_DEFINITIONS = [
         detectionRate: 1.85,
         suspicionDecay: 0.5,
         pauseDuration: 0.35
+      }
+    ]
+  },
+  {
+    id: 6,
+    code: "SECTOR 06",
+    name: "CITADEL NEXUS",
+    theme: "apex",
+    parTime: 105,
+    timeLimit: 150,
+    requireAllKeys: true,
+    requireAllSwitches: true,
+    worldWidth: 1280,
+    worldHeight: 720,
+    playerSpawn: { x: 80, y: 360 },
+    exitZone: { x: 1170, y: 325, w: 70, h: 70 },
+    zoneLabels: [
+      { text: "ZONE A // ENTRY LOCK", x: 54, y: 52 },
+      { text: "ZONE B // NORTH CONDUIT", x: 310, y: 52 },
+      { text: "ZONE C // SOUTH CONDUIT", x: 310, y: 534 },
+      { text: "ZONE D // NEXUS ATRIUM", x: 640, y: 52 },
+      { text: "ZONE E // CITADEL EXIT", x: 1010, y: 312 }
+    ],
+    corridors: [
+      { x: 34, y: 34, w: 140, h: 652 },
+      { x: 234, y: 34, w: 310, h: 185 },
+      { x: 234, y: 268, w: 310, h: 184 },
+      { x: 234, y: 502, w: 310, h: 184 },
+      { x: 604, y: 34, w: 280, h: 652 },
+      { x: 944, y: 34, w: 300, h: 652 }
+    ],
+    walls: [
+      { x: 190, y: 16, w: 32, h: 240 },
+      { x: 190, y: 464, w: 32, h: 240 },
+      { x: 222, y: 224, w: 322, h: 32 },
+      { x: 222, y: 464, w: 322, h: 32 },
+      { x: 560, y: 16, w: 32, h: 170 },
+      { x: 560, y: 294, w: 32, h: 132 },
+      { x: 560, y: 534, w: 32, h: 170 },
+      { x: 900, y: 16, w: 32, h: 274 },
+      { x: 900, y: 430, w: 32, h: 274 }
+    ],
+    lockedGates: [
+      { id: "gate-6a", x: 560, y: 186, w: 32, h: 108, label: "NEXUS DOOR A" },
+      { id: "gate-6b", x: 560, y: 426, w: 32, h: 108, label: "NEXUS DOOR B" },
+      { id: "gate-6c", x: 900, y: 290, w: 32, h: 140, label: "CITADEL GATE" }
+    ],
+    keys: [
+      { id: "key-6a", x: 380, y: 118, unlocksGate: "gate-6a", label: "KEY A", color: "#fbbf24" },
+      { id: "key-6b", x: 380, y: 602, unlocksGate: "gate-6b", label: "KEY B", color: "#38bdf8" },
+      { id: "key-6c", x: 745, y: 115, unlocksGate: "gate-6c", label: "KEY C", color: "#a78bfa" }
+    ],
+    movingBarriers: [
+      { id: "barrier-6a", x: 194, y: 268, w: 24, h: 42, axis: "y", pattern: "pingpong", range: 110, speed: 1.55, phase: 0, label: "BARRIER N1" },
+      { id: "barrier-6b", x: 715, y: 465, w: 44, h: 22, axis: "x", pattern: "pulse", range: 66, speed: 1.5, phase: 1.0, label: "BARRIER N2" },
+      { id: "barrier-6c", x: 1030, y: 165, w: 28, h: 28, pattern: "patrol-rect", rangeX: 110, rangeY: 90, speed: 1.05, phase: 0.4, label: "DRONE N3" }
+    ],
+    obstacles: [
+      { x: 70, y: 185, w: 46, h: 46, kind: "crate", pushable: true },
+      { x: 365, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 720, y: 335, w: 48, h: 48, kind: "pillar" },
+      { x: 715, y: 580, w: 54, h: 42, kind: "console", disablesBarrier: "barrier-6b" },
+      { x: 1030, y: 530, w: 48, h: 48, kind: "pillar" }
+    ],
+    hideZones: [
+      { x: 48, y: 530, w: 62, h: 48, kind: "locker", label: "LOCKER 6A" },
+      { x: 256, y: 138, w: 58, h: 50, kind: "cover", label: "COVER" },
+      { x: 478, y: 336, w: 62, h: 48, kind: "locker", label: "LOCKER 6B" },
+      { x: 632, y: 245, w: 58, h: 50, kind: "cover", label: "COVER" },
+      { x: 965, y: 130, w: 62, h: 48, kind: "locker", label: "LOCKER 6C" },
+      { x: 965, y: 535, w: 62, h: 48, kind: "locker", label: "LOCKER 6D" }
+    ],
+    lights: [
+      { x: 80, y: 360, radius: 170, color: "34, 211, 238", intensity: 0.22 },
+      { x: 380, y: 118, radius: 170, color: "245, 158, 11", intensity: 0.18 },
+      { x: 745, y: 360, radius: 220, color: "167, 139, 250", intensity: 0.24 },
+      { x: 1205, y: 360, radius: 195, color: "16, 185, 129", intensity: 0.26 }
+    ],
+    objectives: [
+      { id: "intel-1", x: 100, y: 80 },
+      { id: "intel-2", x: 100, y: 640 },
+      { id: "intel-3", x: 390, y: 295 },
+      { id: "intel-4", x: 745, y: 225 },
+      { id: "intel-5", x: 1135, y: 115 },
+      { id: "intel-6", x: 1135, y: 605 }
+    ],
+    bonusItems: [
+      { id: "bonus-6a", x: 64, y: 290, points: 150, label: "SHARD" },
+      { id: "bonus-6b", x: 495, y: 115, points: 175, label: "TOKEN" },
+      { id: "bonus-6c", x: 825, y: 635, points: 200, label: "CORE" },
+      { id: "bonus-6d", x: 1185, y: 210, points: 250, label: "NEXUS" }
+    ],
+    laserZones: [
+      { id: "laser-6n", x: 960, y: 235, w: 18, h: 80, orientation: "vertical", active: true, onDuration: 2.3, offDuration: 1.7, phaseOffset: 0.3, switchId: "sw-6n", label: "LASER N1" },
+      { id: "laser-6s", x: 960, y: 405, w: 18, h: 80, orientation: "vertical", active: true, onDuration: 2.5, offDuration: 1.6, phaseOffset: 1.0, switchId: "sw-6s", label: "LASER N2" }
+    ],
+    switches: [
+      { id: "sw-6n", x: 835, y: 180, w: 26, h: 26, targetLaserId: "laser-6n", activated: false, label: "LASER SW-N" },
+      { id: "sw-6s", x: 835, y: 510, w: 26, h: 26, targetLaserId: "laser-6s", activated: false, label: "LASER SW-S" }
+    ],
+    guards: [
+      {
+        id: "s6-west-watch",
+        aiProfile: "advanced",
+        radioRadius: 260,
+        investigateDuration: 3.3,
+        scanSweep: 0.56,
+        patrolPattern: "vertical",
+        waypoints: [{ x: 142, y: 100 }, { x: 142, y: 615 }],
+        patrolBounds: { x: 40, y: 60, w: 138, h: 590 },
+        patrolMode: "pingpong",
+        speed: 110,
+        turnSpeed: 5.5,
+        fov: Math.PI / 2.9,
+        visionRange: 182,
+        detectionRate: 1.55,
+        suspicionDecay: 0.56,
+        pauseDuration: 0.44
+      },
+      {
+        id: "s6-south-stalker",
+        aiProfile: "advanced",
+        radioRadius: 270,
+        investigateDuration: 3.4,
+        scanSweep: 0.6,
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 260, y: 640 }, { x: 515, y: 640 }],
+        patrolBounds: { x: 234, y: 510, w: 320, h: 170 },
+        patrolMode: "pingpong",
+        speed: 116,
+        turnSpeed: 5.6,
+        fov: Math.PI / 2.95,
+        visionRange: 190,
+        detectionRate: 1.6,
+        suspicionDecay: 0.54,
+        pauseDuration: 0.42
+      },
+      {
+        id: "s6-atrium-vertical",
+        aiProfile: "advanced",
+        radioRadius: 290,
+        investigateDuration: 3.5,
+        scanSweep: 0.62,
+        patrolPattern: "vertical",
+        waypoints: [{ x: 645, y: 85 }, { x: 645, y: 635 }],
+        patrolBounds: { x: 606, y: 46, w: 120, h: 620 },
+        patrolMode: "pingpong",
+        speed: 122,
+        turnSpeed: 5.7,
+        fov: Math.PI / 3.0,
+        visionRange: 204,
+        detectionRate: 1.72,
+        suspicionDecay: 0.52,
+        pauseDuration: 0.4
+      },
+      {
+        id: "s6-atrium-cross",
+        aiProfile: "advanced",
+        radioRadius: 290,
+        investigateDuration: 3.5,
+        scanSweep: 0.62,
+        patrolPattern: "horizontal",
+        waypoints: [{ x: 640, y: 425 }, { x: 855, y: 425 }],
+        patrolBounds: { x: 608, y: 390, w: 270, h: 75 },
+        patrolMode: "pingpong",
+        speed: 126,
+        turnSpeed: 5.7,
+        fov: Math.PI / 3.0,
+        visionRange: 214,
+        detectionRate: 1.8,
+        suspicionDecay: 0.5,
+        pauseDuration: 0.38
+      },
+      {
+        id: "s6-nexus-guard",
+        aiProfile: "advanced",
+        radioRadius: 310,
+        investigateDuration: 3.7,
+        scanSweep: 0.66,
+        patrolPattern: "waypoint-loop",
+        waypoints: [
+          { x: 1020, y: 290 },
+          { x: 1140, y: 290 },
+          { x: 1140, y: 430 },
+          { x: 1020, y: 430 }
+        ],
+        patrolBounds: { x: 985, y: 260, w: 185, h: 200 },
+        patrolMode: "loop",
+        speed: 132,
+        turnSpeed: 5.9,
+        fov: Math.PI / 3.0,
+        visionRange: 232,
+        detectionRate: 1.9,
+        suspicionDecay: 0.48,
+        pauseDuration: 0.32
       }
     ]
   }
@@ -4384,9 +4662,12 @@ class ScoreSystem {
     this.sectorActionScore = 0;
     this.lastBreakdown = {
       intelScore: 0,
+      bonusReward: 0,
       clearBonus: 0,
       timeBonus: 0,
       stealthBonus: 0,
+      totalSectorScore: 0,
+      rank: "C",
       unlockedLevelId: null
     };
   }
@@ -4493,9 +4774,12 @@ class ScoreSystem {
     this.sectorActionScore = 0;
     this.lastBreakdown = {
       intelScore: 0,
+      bonusReward: 0,
       clearBonus: 0,
       timeBonus: 0,
       stealthBonus: 0,
+      totalSectorScore: 0,
+      rank: "C",
       unlockedLevelId: null
     };
     try {
@@ -4550,12 +4834,31 @@ class ScoreSystem {
     this.saveHighScore();
   }
 
-  awardSectorClear(elapsedSeconds, parTime, sectorId = null) {
+  awardSectorClear(elapsedSeconds, parTime, sectorId = null, bonusStats = null) {
     const clearBonus = sectorId && sectorId >= 2 ? 500 + (sectorId - 1) * 250 : 500;
     const timeDiff = Math.max(0, Math.round(parTime - elapsedSeconds));
     const timeBonus = timeDiff * 15;
     const stealthBonus = this.wasDetectedThisSector ? 0 : 300;
-    this.score += clearBonus + timeBonus + stealthBonus;
+    const hasBonusSet = Boolean(bonusStats && bonusStats.total > 0);
+    const allBonusesCollected = hasBonusSet && bonusStats.collected >= bonusStats.total;
+    const bonusReward = allBonusesCollected
+      ? 350
+      : hasBonusSet && bonusStats.collected > 0
+        ? bonusStats.collected * 50
+        : 0;
+    const actionScore = this.sectorActionScore;
+    this.score += clearBonus + timeBonus + stealthBonus + bonusReward;
+    const totalSectorScore = actionScore + clearBonus + timeBonus + stealthBonus + bonusReward;
+
+    const bonusMastered = !hasBonusSet || allBonusesCollected;
+    let rank = "C";
+    if (!this.wasDetectedThisSector && bonusMastered && elapsedSeconds <= parTime) {
+      rank = "S";
+    } else if (totalSectorScore >= 2400 || (!this.wasDetectedThisSector && elapsedSeconds <= parTime * 1.15)) {
+      rank = "A";
+    } else if (totalSectorScore >= 1600) {
+      rank = "B";
+    }
 
     let unlockedLevelId = null;
     if (sectorId !== null) {
@@ -4566,10 +4869,13 @@ class ScoreSystem {
     }
     this.saveHighScore();
     this.lastBreakdown = {
-      intelScore: this.sectorActionScore,
+      intelScore: actionScore,
+      bonusReward,
       clearBonus,
       timeBonus,
       stealthBonus,
+      totalSectorScore,
+      rank,
       unlockedLevelId
     };
     return this.lastBreakdown;
@@ -4703,9 +5009,13 @@ class GameEngine {
       overlayBest: document.getElementById("overlayBest"),
       overlayBreakdown: document.getElementById("overlayBreakdown"),
       breakIntel: document.getElementById("breakIntel"),
+      breakBonusRow: document.getElementById("breakBonusRow"),
+      breakBonus: document.getElementById("breakBonus"),
       breakClear: document.getElementById("breakClear"),
       breakTime: document.getElementById("breakTime"),
       breakStealth: document.getElementById("breakStealth"),
+      breakTotal: document.getElementById("breakTotal"),
+      breakRank: document.getElementById("breakRank"),
       btnPrimaryAction: document.getElementById("btnPrimaryAction"),
       btnSecondaryAction: document.getElementById("btnSecondaryAction"),
       btnOverlayMenu: document.getElementById("btnOverlayMenu"),
@@ -5664,7 +5974,11 @@ class GameEngine {
       this.scoreSystem.awardSectorClear(
         this.timer.elapsed,
         this.levels.current.parTime,
-        this.levels.current.id
+        this.levels.current.id,
+        {
+          collected: this.levels.collectedBonusCount(),
+          total: this.levels.bonusItems.length
+        }
       );
       this.clearObjectiveProgress();
       const exit = this.levels.current.exitZone;
@@ -5847,9 +6161,20 @@ class GameEngine {
       d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
       d.overlayBreakdown.hidden = false;
       d.breakIntel.textContent = `+${b.intelScore}`;
+      if (d.breakBonusRow && d.breakBonus) {
+        const showBonus = this.levels.bonusItems.length > 0 || b.bonusReward > 0;
+        d.breakBonusRow.hidden = !showBonus;
+        d.breakBonus.textContent = `+${b.bonusReward}`;
+      }
       d.breakClear.textContent = `+${b.clearBonus}`;
       d.breakTime.textContent = `+${b.timeBonus}`;
       d.breakStealth.textContent = `+${b.stealthBonus}`;
+      if (d.breakTotal) {
+        d.breakTotal.textContent = `+${b.totalSectorScore ?? (b.intelScore + b.bonusReward + b.clearBonus + b.timeBonus + b.stealthBonus)}`;
+      }
+      if (d.breakRank) {
+        d.breakRank.textContent = `RANK ${b.rank || "C"}`;
+      }
       d.btnPrimaryAction.textContent = "NEXT LEVEL";
       d.btnSecondaryAction.hidden = false;
       d.btnSecondaryAction.textContent = "RESTART";
@@ -5865,9 +6190,20 @@ class GameEngine {
       d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
       d.overlayBreakdown.hidden = false;
       d.breakIntel.textContent = `+${b.intelScore}`;
+      if (d.breakBonusRow && d.breakBonus) {
+        const showBonus = this.levels.bonusItems.length > 0 || b.bonusReward > 0;
+        d.breakBonusRow.hidden = !showBonus;
+        d.breakBonus.textContent = `+${b.bonusReward}`;
+      }
       d.breakClear.textContent = `+${b.clearBonus}`;
       d.breakTime.textContent = `+${b.timeBonus}`;
       d.breakStealth.textContent = `+${b.stealthBonus}`;
+      if (d.breakTotal) {
+        d.breakTotal.textContent = `+${b.totalSectorScore ?? (b.intelScore + b.bonusReward + b.clearBonus + b.timeBonus + b.stealthBonus)}`;
+      }
+      if (d.breakRank) {
+        d.breakRank.textContent = `RANK ${b.rank || "C"}`;
+      }
       d.btnPrimaryAction.textContent = "PLAY AGAIN";
       d.btnSecondaryAction.hidden = false;
       d.btnSecondaryAction.textContent = "RESTART";

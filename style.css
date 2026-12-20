@@ -882,6 +882,27 @@ body {
   font-weight: 700;
 }
 
+.breakdown-row[hidden] {
+  display: none;
+}
+
+.breakdown-total {
+  margin-top: 0.25rem;
+  padding-top: 0.32rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.breakdown-total span:last-child {
+  color: #6ee7b7;
+}
+
+.breakdown-total strong {
+  color: #fbbf24;
+  letter-spacing: 0.06em;
+}
+
 .overlay-eyebrow {
   font-family: var(--font-mono);
   font-size: 0.72rem;
