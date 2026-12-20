@@ -1,4 +1,4 @@
-/**
+﻿/**
  * GUARD PATTERN: STEALTH G0329
  * Phase 1: Core Architecture & Reusable Game Systems
  *
@@ -672,6 +672,458 @@ class HumanCharacterRenderer {
       ctx.fillStyle = isAlert ? "#ef4444" : isSuspicious ? "#fbbf24" : accent;
       ctx.beginPath();
       ctx.arc(headX + hr * 0.46, 0, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * Distinct natural forest biome palettes & landscape features for all 6 levels.
+ */
+const FOREST_BIOMES = Object.freeze({
+  1: {
+    name: "Sunlit Whispering Woods",
+    groundBase: "#1e3a23",
+    groundAlt: "#26492b",
+    groundGlow: "rgba(134, 239, 172, 0.08)",
+    trailFill: "rgba(112, 82, 52, 0.56)",
+    trailEdge: "rgba(74, 53, 33, 0.45)",
+    waterDeep: "#155e75",
+    waterShallow: "#22a6b3",
+    waterFoam: "rgba(224, 242, 254, 0.65)",
+    treeDark: "#14532d",
+    treeMid: "#1f6f3b",
+    treeLight: "#4d9e4d",
+    bushColor: "#1a4e28",
+    wallTop: "#4a3321",
+    wallEdge: "#2d1d12",
+    wallAccent: "#65a30d",
+    rockBase: "#64748b",
+    rockLight: "#94a3b8",
+    flowerColors: ["#fef08a", "#fde047", "#f8fafc", "#fbcfe8"],
+    ambientVeil: "rgba(10, 26, 16, 0.24)",
+    fireflyColor: "253, 224, 71",
+    hasWaterfall: true,
+    riverSeed: 1,
+    campPos: { x: 118, y: 468 },
+    waterfallPos: { x: 740, y: 18 }
+  },
+  2: {
+    name: "Mossy River Valley",
+    groundBase: "#18362a",
+    groundAlt: "#214636",
+    groundGlow: "rgba(110, 231, 183, 0.09)",
+    trailFill: "rgba(92, 84, 68, 0.54)",
+    trailEdge: "rgba(56, 52, 42, 0.46)",
+    waterDeep: "#0e4f66",
+    waterShallow: "#0ea5a4",
+    waterFoam: "rgba(207, 250, 254, 0.7)",
+    treeDark: "#0f3d2e",
+    treeMid: "#19634b",
+    treeLight: "#34a87e",
+    bushColor: "#14523a",
+    wallTop: "#3d4638",
+    wallEdge: "#232a20",
+    wallAccent: "#4ade80",
+    rockBase: "#576574",
+    rockLight: "#8395a7",
+    flowerColors: ["#a7f3d0", "#e0f2fe", "#fde68a"],
+    ambientVeil: "rgba(7, 24, 22, 0.28)",
+    fireflyColor: "110, 231, 183",
+    hasWaterfall: true,
+    riverSeed: 2,
+    campPos: { x: 120, y: 115 },
+    waterfallPos: { x: 560, y: 18 }
+  },
+  3: {
+    name: "Ancient Stone Ruins",
+    groundBase: "#203326",
+    groundAlt: "#2a4130",
+    groundGlow: "rgba(167, 243, 208, 0.07)",
+    trailFill: "rgba(104, 102, 92, 0.54)",
+    trailEdge: "rgba(62, 62, 54, 0.5)",
+    waterDeep: "#164e63",
+    waterShallow: "#2dd4bf",
+    waterFoam: "rgba(204, 251, 241, 0.65)",
+    treeDark: "#1c3829",
+    treeMid: "#29543c",
+    treeLight: "#5b8e5e",
+    bushColor: "#1f4731",
+    wallTop: "#4b5563",
+    wallEdge: "#1f2937",
+    wallAccent: "#86efac",
+    rockBase: "#6b7280",
+    rockLight: "#9ca3af",
+    flowerColors: ["#d1fae5", "#fef3c7", "#c4b5fd"],
+    ambientVeil: "rgba(8, 22, 18, 0.3)",
+    fireflyColor: "167, 243, 208",
+    hasWaterfall: true,
+    riverSeed: 3,
+    campPos: { x: 116, y: 615 },
+    waterfallPos: { x: 760, y: 18 }
+  },
+  4: {
+    name: "Autumn Ember Gorge",
+    groundBase: "#3b301c",
+    groundAlt: "#4b3b21",
+    groundGlow: "rgba(251, 191, 36, 0.1)",
+    trailFill: "rgba(128, 86, 48, 0.58)",
+    trailEdge: "rgba(78, 48, 26, 0.48)",
+    waterDeep: "#1e4e6e",
+    waterShallow: "#38bdf8",
+    waterFoam: "rgba(240, 249, 255, 0.68)",
+    treeDark: "#7c2d12",
+    treeMid: "#b45309",
+    treeLight: "#f59e0b",
+    bushColor: "#6c3416",
+    wallTop: "#5a3420",
+    wallEdge: "#311b10",
+    wallAccent: "#fb923c",
+    rockBase: "#6e5c4f",
+    rockLight: "#9c8574",
+    flowerColors: ["#fdba74", "#fef08a", "#fca5a5"],
+    ambientVeil: "rgba(28, 16, 8, 0.28)",
+    fireflyColor: "251, 191, 36",
+    hasWaterfall: true,
+    riverSeed: 4,
+    campPos: { x: 118, y: 615 },
+    waterfallPos: { x: 890, y: 18 }
+  },
+  5: {
+    name: "Misty Pine Sanctuary",
+    groundBase: "#152b2a",
+    groundAlt: "#1e3a38",
+    groundGlow: "rgba(94, 234, 212, 0.08)",
+    trailFill: "rgba(78, 72, 66, 0.54)",
+    trailEdge: "rgba(44, 41, 38, 0.48)",
+    waterDeep: "#113f59",
+    waterShallow: "#0d9488",
+    waterFoam: "rgba(204, 251, 241, 0.72)",
+    treeDark: "#0f2e2b",
+    treeMid: "#195249",
+    treeLight: "#2d8a7e",
+    bushColor: "#143d36",
+    wallTop: "#2f3d47",
+    wallEdge: "#182228",
+    wallAccent: "#5eead4",
+    rockBase: "#4f6270",
+    rockLight: "#7c94a6",
+    flowerColors: ["#99f6e4", "#e0f2fe", "#c4b5fd"],
+    ambientVeil: "rgba(6, 18, 22, 0.34)",
+    fireflyColor: "94, 234, 212",
+    hasWaterfall: true,
+    riverSeed: 5,
+    campPos: { x: 132, y: 622 },
+    waterfallPos: { x: 740, y: 18 }
+  },
+  6: {
+    name: "Twilight Obsidian Grove",
+    groundBase: "#14201f",
+    groundAlt: "#1d2d2a",
+    groundGlow: "rgba(251, 146, 60, 0.08)",
+    trailFill: "rgba(62, 48, 44, 0.58)",
+    trailEdge: "rgba(32, 24, 24, 0.52)",
+    waterDeep: "#172554",
+    waterShallow: "#2563eb",
+    waterFoam: "rgba(191, 219, 254, 0.65)",
+    treeDark: "#142921",
+    treeMid: "#1f4232",
+    treeLight: "#476e4a",
+    bushColor: "#1a2f26",
+    wallTop: "#362228",
+    wallEdge: "#1c1014",
+    wallAccent: "#fb923c",
+    rockBase: "#44403c",
+    rockLight: "#78716c",
+    flowerColors: ["#fde68a", "#fca5a5", "#93c5fd"],
+    ambientVeil: "rgba(8, 10, 18, 0.38)",
+    fireflyColor: "251, 146, 60",
+    hasWaterfall: true,
+    riverSeed: 6,
+    campPos: { x: 140, y: 685 },
+    waterfallPos: { x: 760, y: 18 }
+  }
+});
+
+class ForestEnvRenderer {
+  static getBiome(levelId) {
+    return FOREST_BIOMES[levelId] || FOREST_BIOMES[1];
+  }
+
+  // Deterministic pseudo-random helper so terrain never flickers
+  static hash(n) {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  }
+
+  static drawTree(ctx, x, y, radius, biome, variant = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Soft cast canopy shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(radius * 0.25, radius * 0.32, radius * 0.95, radius * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Base dark foliage ring
+    ctx.fillStyle = biome.treeDark;
+    const lobes = variant % 2 === 0 ? 7 : 6;
+    ctx.beginPath();
+    for (let i = 0; i < lobes * 2; i++) {
+      const a = (i / (lobes * 2)) * Math.PI * 2 + variant * 0.4;
+      const r = i % 2 === 0 ? radius : radius * 0.78;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid foliage crown
+    ctx.fillStyle = biome.treeMid;
+    ctx.beginPath();
+    ctx.arc(-radius * 0.1, -radius * 0.12, radius * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sunlit highlight canopy cluster
+    ctx.fillStyle = biome.treeLight;
+    ctx.beginPath();
+    ctx.arc(-radius * 0.22, -radius * 0.24, radius * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  static drawRock(ctx, x, y, rx, ry, biome, rot = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+
+    ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(2, 3, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = biome.rockBase;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = biome.rockLight;
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.22, -ry * 0.22, rx * 0.55, ry * 0.48, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  static drawRiverPath(ctx, W, H, seed) {
+    const cx = seed % 2 === 0 ? W * 0.52 : W * 0.64;
+    const amp = 46 + (seed % 3) * 14;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.sin(0) * amp, -10);
+    for (let y = 0; y <= H + 20; y += 28) {
+      const wave = Math.sin((y / H) * Math.PI * 2.1 + seed * 0.9) * amp;
+      ctx.lineTo(cx + wave, y);
+    }
+  }
+
+  static drawWoodenBridge(ctx, x, y, w, h) {
+    ctx.save();
+    // Bridge shadow over water
+    ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+    ctx.fillRect(x + 3, y + 5, w, h);
+
+    // Timber base planks
+    ctx.fillStyle = "#6d4827";
+    ctx.fillRect(x, y, w, h);
+
+    // Individual horizontal planks
+    ctx.strokeStyle = "#3e2612";
+    ctx.lineWidth = 1.4;
+    if (w >= h) {
+      const plankStep = 10;
+      for (let px = x + plankStep; px < x + w; px += plankStep) {
+        ctx.beginPath();
+        ctx.moveTo(px, y);
+        ctx.lineTo(px, y + h);
+        ctx.stroke();
+      }
+      // Side rope/timber railings
+      ctx.fillStyle = "#8a5a32";
+      ctx.fillRect(x, y, w, 4);
+      ctx.fillRect(x, y + h - 4, w, 4);
+      // Posts
+      ctx.fillStyle = "#4a2c15";
+      for (let px = x + 6; px <= x + w - 6; px += 28) {
+        ctx.fillRect(px - 2.5, y - 1.5, 5, 7);
+        ctx.fillRect(px - 2.5, y + h - 5.5, 5, 7);
+      }
+    } else {
+      const plankStep = 10;
+      for (let py = y + plankStep; py < y + h; py += plankStep) {
+        ctx.beginPath();
+        ctx.moveTo(x, py);
+        ctx.lineTo(x + w, py);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#8a5a32";
+      ctx.fillRect(x, y, 4, h);
+      ctx.fillRect(x + w - 4, y, 4, h);
+    }
+    ctx.restore();
+  }
+
+  static drawCanvasTent(ctx, x, y, angle = 0, tint = "#d6c3a3") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.roundRect(-18, -12, 40, 30, 3);
+    ctx.fill();
+
+    // Canvas roof left & right slopes
+    ctx.fillStyle = tint;
+    ctx.strokeStyle = "#5c4a32";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-20, -14, 40, 28, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shaded side slope for 3D ridge look
+    ctx.fillStyle = "rgba(62, 46, 26, 0.22)";
+    ctx.fillRect(-20, 0, 40, 14);
+
+    // Ridge pole & guy ropes
+    ctx.strokeStyle = "#4a331d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-22, 0);
+    ctx.lineTo(22, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  static drawCampfire(ctx, x, y, pulse) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Warm ground glow
+    const glowR = 30 + Math.sin(pulse * 5) * 4;
+    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+    grad.addColorStop(0, "rgba(251, 146, 60, 0.42)");
+    grad.addColorStop(0.5, "rgba(245, 158, 11, 0.16)");
+    grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ring of stones
+    ctx.fillStyle = "#57534e";
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 10, Math.sin(a) * 10, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crossed logs
+    ctx.strokeStyle = "#451a03";
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-7, -5);
+    ctx.lineTo(7, 5);
+    ctx.moveTo(7, -5);
+    ctx.lineTo(-7, 5);
+    ctx.stroke();
+
+    // Flickering flames
+    const flicker = Math.sin(pulse * 8) * 1.4;
+    ctx.fillStyle = "#f97316";
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5 + flicker * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.arc(flicker * 0.3, -flicker * 0.25, 3.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  static drawDynamicWaterAndAmbient(ctx, levels, pulse) {
+    const biome = ForestEnvRenderer.getBiome(levels.current ? levels.current.id : 1);
+    const W = levels.worldWidth;
+    const H = levels.worldHeight;
+
+    ctx.save();
+    // 1. Subtle animated river shimmer ripples
+    const cxBase = biome.riverSeed % 2 === 0 ? W * 0.52 : W * 0.64;
+    const amp = 46 + (biome.riverSeed % 3) * 14;
+    ctx.strokeStyle = biome.waterFoam;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 14; i++) {
+      const y = ((i * (H / 12) + pulse * 36) % (H + 20)) - 10;
+      const wave = Math.sin((y / H) * Math.PI * 2.1 + biome.riverSeed * 0.9) * amp;
+      const rx = cxBase + wave + (ForestEnvRenderer.hash(i * 19 + biome.riverSeed) - 0.5) * 32;
+      ctx.globalAlpha = 0.28 + 0.16 * Math.sin(pulse * 3 + i);
+      ctx.beginPath();
+      ctx.moveTo(rx - 4, y);
+      ctx.lineTo(rx - 4, y + 11);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // 2. Animated waterfall crest & foam pool near top edge
+    if (biome.hasWaterfall) {
+      const wx = cxBase + Math.sin(biome.riverSeed * 0.9) * amp;
+      const wy = 22;
+      const wfGrad = ctx.createRadialGradient(wx, wy + 18, 4, wx, wy + 18, 36);
+      wfGrad.addColorStop(0, "rgba(224, 242, 254, 0.55)");
+      wfGrad.addColorStop(0.55, "rgba(186, 230, 253, 0.2)");
+      wfGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+      ctx.fillStyle = wfGrad;
+      ctx.beginPath();
+      ctx.arc(wx, wy + 18, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Falling water streaks
+      ctx.strokeStyle = "rgba(240, 249, 255, 0.72)";
+      ctx.lineWidth = 2.2;
+      for (let s = -2; s <= 2; s++) {
+        const offset = (pulse * 52 + (s + 3) * 9) % 24;
+        ctx.beginPath();
+        ctx.moveTo(wx + s * 7.5, wy - 8 + offset * 0.35);
+        ctx.lineTo(wx + s * 7.5, wy + 10 + offset * 0.65);
+        ctx.stroke();
+      }
+    }
+
+    // 3. Flickering forest campfires
+    if (biome.campPos) {
+      ForestEnvRenderer.drawCampfire(ctx, biome.campPos.x, biome.campPos.y, pulse);
+    }
+
+    // 4. Gently drifting fireflies / sunlit pollen
+    for (let i = 0; i < 18; i++) {
+      const fx = (ForestEnvRenderer.hash(i * 31 + biome.riverSeed * 7) * W + Math.sin(pulse * 0.6 + i) * 28 + W) % W;
+      const fy = (ForestEnvRenderer.hash(i * 47 + biome.riverSeed * 11) * H + Math.cos(pulse * 0.5 + i * 1.3) * 22 + H) % H;
+      const glow = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(pulse * 2.2 + i * 1.7));
+      ctx.fillStyle = `rgba(${biome.fireflyColor}, ${glow})`;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 1.8 + (i % 2) * 0.7, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -4145,80 +4597,144 @@ class LevelSystem {
   renderFloor(ctx) {
     const W = this.worldWidth;
     const H = this.worldHeight;
-    const step = GAME_CONFIG.GRID_SIZE;
-    const theme = this.current ? this.current.theme : "";
-    const isApex = theme === "apex";
-    const isCitadel = theme === "citadel";
+    const levelId = this.current ? this.current.id : 1;
+    const biome = ForestEnvRenderer.getBiome(levelId);
 
-    ctx.fillStyle = isCitadel ? "#0b070d" : isApex ? "#080712" : "#060a11";
+    // 1. Rich forest ground base with soft canopy gradient
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.45, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+    bgGrad.addColorStop(0, biome.groundAlt);
+    bgGrad.addColorStop(1, biome.groundBase);
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle tactical blueprint grid
-    ctx.strokeStyle = isCitadel
-      ? "rgba(244, 63, 94, 0.065)"
-      : isApex
-        ? "rgba(167, 139, 250, 0.065)"
-        : "rgba(34, 211, 238, 0.05)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = step; x < W; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-    }
-    for (let y = step; y < H; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-    }
-    ctx.stroke();
-
-    // Recessed corridor plates & walkway trim
-    for (const cor of this.corridors) {
-      ctx.fillStyle = isCitadel
-        ? "rgba(38, 16, 26, 0.62)"
-        : isApex
-          ? "rgba(24, 18, 46, 0.62)"
-          : "rgba(15, 25, 39, 0.58)";
-      ctx.fillRect(cor.x, cor.y, cor.w, cor.h);
-      ctx.strokeStyle = isCitadel
-        ? "rgba(251, 191, 36, 0.16)"
-        : isApex
-          ? "rgba(192, 132, 252, 0.16)"
-          : "rgba(34, 211, 238, 0.09)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(cor.x + 0.5, cor.y + 0.5, cor.w - 1, cor.h - 1);
-
-      // Subtle centerline guide inside corridors
-      ctx.save();
-      ctx.strokeStyle = isCitadel
-        ? "rgba(251, 191, 36, 0.09)"
-        : "rgba(148, 163, 184, 0.07)";
-      ctx.setLineDash([8, 10]);
+    // 2. Dappled organic grass / moss patches
+    for (let i = 0; i < 42; i++) {
+      const px = ForestEnvRenderer.hash(i * 13 + levelId * 97) * W;
+      const py = ForestEnvRenderer.hash(i * 29 + levelId * 53) * H;
+      const rx = 28 + ForestEnvRenderer.hash(i * 7 + levelId) * 58;
+      const ry = 18 + ForestEnvRenderer.hash(i * 11 + levelId) * 38;
+      ctx.fillStyle = i % 2 === 0 ? biome.groundGlow : "rgba(0, 0, 0, 0.11)";
       ctx.beginPath();
-      if (cor.w >= cor.h) {
-        const cy = cor.y + cor.h / 2;
-        ctx.moveTo(cor.x + 12, cy);
-        ctx.lineTo(cor.x + cor.w - 12, cy);
-      } else {
-        const cx = cor.x + cor.w / 2;
-        ctx.moveTo(cx, cor.y + 12);
-        ctx.lineTo(cx, cor.y + cor.h - 12);
-      }
-      ctx.stroke();
-      ctx.restore();
+      ctx.ellipse(px, py, rx, ry, ForestEnvRenderer.hash(i * 5) * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Extraction helipad markings for the final Citadel mission
-    if (isCitadel && this.current && this.current.exitZone) {
+    // 3. Winding forest river with mossy pebble banks & deep channel
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    // Muddy/sandy riverbank
+    ForestEnvRenderer.drawRiverPath(ctx, W, H, biome.riverSeed);
+    ctx.strokeStyle = biome.trailEdge;
+    ctx.lineWidth = 74;
+    ctx.stroke();
+    // Shallow turquoise edge
+    ForestEnvRenderer.drawRiverPath(ctx, W, H, biome.riverSeed);
+    ctx.strokeStyle = biome.waterShallow;
+    ctx.lineWidth = 56;
+    ctx.stroke();
+    // Deeper center current
+    ForestEnvRenderer.drawRiverPath(ctx, W, H, biome.riverSeed);
+    ctx.strokeStyle = biome.waterDeep;
+    ctx.lineWidth = 34;
+    ctx.stroke();
+    ctx.restore();
+
+    // Riverbank rocks along the water's edge
+    const riverBaseX = biome.riverSeed % 2 === 0 ? W * 0.52 : W * 0.64;
+    const riverAmp = 46 + (biome.riverSeed % 3) * 14;
+    for (let i = 0; i < 14; i++) {
+      const ry = 40 + (i / 14) * (H - 80);
+      const wave = Math.sin((ry / H) * Math.PI * 2.1 + biome.riverSeed * 0.9) * riverAmp;
+      const side = i % 2 === 0 ? -1 : 1;
+      const rx = riverBaseX + wave + side * (32 + ForestEnvRenderer.hash(i * 23 + levelId) * 8);
+      ForestEnvRenderer.drawRock(ctx, rx, ry, 7 + (i % 3) * 2.5, 5 + (i % 2) * 2, biome, i * 0.7);
+    }
+
+    // 4. Dirt forest trails along corridor rectangles
+    for (const cor of this.corridors) {
+      ctx.fillStyle = biome.trailEdge;
+      ctx.beginPath();
+      ctx.roundRect(cor.x - 2, cor.y - 2, cor.w + 4, cor.h + 4, 8);
+      ctx.fill();
+
+      ctx.fillStyle = biome.trailFill;
+      ctx.beginPath();
+      ctx.roundRect(cor.x + 2, cor.y + 2, Math.max(4, cor.w - 4), Math.max(4, cor.h - 4), 6);
+      ctx.fill();
+
+      // Subtle stepping stones inside trails
+      const count = Math.min(8, Math.max(2, Math.floor((cor.w + cor.h) / 140)));
+      ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+      for (let s = 0; s < count; s++) {
+        const sx = cor.x + 18 + ForestEnvRenderer.hash(s * 17 + cor.x + levelId) * Math.max(10, cor.w - 36);
+        const sy = cor.y + 18 + ForestEnvRenderer.hash(s * 31 + cor.y + levelId) * Math.max(10, cor.h - 36);
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 6, 4, s * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 5. Wooden bridges automatically spanning wherever horizontal corridors cross the river
+    for (const cor of this.corridors) {
+      if (cor.w < 120 || cor.h > 140) continue;
+      const midY = cor.y + cor.h * 0.5;
+      const wave = Math.sin((midY / H) * Math.PI * 2.1 + biome.riverSeed * 0.9) * riverAmp;
+      const riverX = riverBaseX + wave;
+      if (cor.x < riverX - 24 && cor.x + cor.w > riverX + 24) {
+        const bridgeW = 86;
+        ForestEnvRenderer.drawWoodenBridge(ctx, riverX - bridgeW * 0.5, cor.y + 3, bridgeW, Math.max(24, cor.h - 6));
+      }
+    }
+    // Always ensure at least two scenic wooden crossing bridges on every map
+    for (const fracY of [0.3, 0.72]) {
+      const by = H * fracY - 26;
+      const wave = Math.sin(fracY * Math.PI * 2.1 + biome.riverSeed * 0.9) * riverAmp;
+      const riverX = riverBaseX + wave;
+      ForestEnvRenderer.drawWoodenBridge(ctx, riverX - 42, by, 84, 52);
+    }
+
+    // 6. Grass blade tufts & tiny forest wildflowers
+    for (let i = 0; i < 64; i++) {
+      const gx = 28 + ForestEnvRenderer.hash(i * 41 + levelId * 19) * (W - 56);
+      const gy = 28 + ForestEnvRenderer.hash(i * 59 + levelId * 37) * (H - 56);
+      ctx.strokeStyle = biome.treeLight;
+      ctx.lineWidth = 1.1;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx - 3, gy - 6);
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx + 3, gy - 5);
+      ctx.stroke();
+
+      if (i % 4 === 0 && biome.flowerColors.length > 0) {
+        ctx.globalAlpha = 0.75;
+        ctx.fillStyle = biome.flowerColors[i % biome.flowerColors.length];
+        ctx.beginPath();
+        ctx.arc(gx + 4, gy - 2, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 7. Scenic forest camp canvas tent near campPos
+    if (biome.campPos) {
+      ForestEnvRenderer.drawCanvasTent(ctx, biome.campPos.x - 36, biome.campPos.y - 26, -0.32, levelId === 4 ? "#e7d0b0" : "#d6c3a3");
+    }
+
+    // Extraction wooden deck clearing ring for final level
+    if (levelId === 6 && this.current && this.current.exitZone) {
       const ex = this.current.exitZone;
       const cx = ex.x + ex.w / 2;
       const cy = ex.y + ex.h / 2;
       ctx.save();
-      ctx.strokeStyle = "rgba(16, 185, 129, 0.24)";
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.3)";
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(cx, cy, 48, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.2)";
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.25)";
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
       ctx.arc(cx, cy, 62, 0, Math.PI * 2);
@@ -4229,58 +4745,91 @@ class LevelSystem {
   }
 
   renderHideZones(ctx, player) {
+    const levelId = this.current ? this.current.id : 1;
+    const biome = ForestEnvRenderer.getBiome(levelId);
     ctx.save();
     for (const zone of this.hideZones) {
+      const cx = zone.x + zone.w / 2;
+      const cy = zone.y + zone.h / 2;
+
       if (zone.kind === "locker") {
         const occupied = player && player.hiddenLocker === zone;
 
-        // Metallic stealth locker cabinet
-        ctx.fillStyle = occupied ? "#0b2e28" : "#121f30";
-        ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
-
-        ctx.strokeStyle = occupied ? "#34d399" : "rgba(56, 189, 248, 0.45)";
-        ctx.lineWidth = occupied ? 2 : 1.4;
-        ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
-
-        // Locker vent slats
-        ctx.fillStyle = occupied ? "rgba(52, 211, 153, 0.35)" : "rgba(148, 163, 184, 0.22)";
-        for (let i = 0; i < 3; i++) {
-          ctx.fillRect(zone.x + 8, zone.y + 8 + i * 5, zone.w - 16, 2);
-        }
-
-        // Status indicator LED
+        // Forest ranger canvas hideout tent / hollow shelter
+        ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
         ctx.beginPath();
-        ctx.arc(zone.x + zone.w - 9, zone.y + zone.h - 9, 3, 0, Math.PI * 2);
-        ctx.fillStyle = occupied ? "#10b981" : "#22d3ee";
+        ctx.roundRect(zone.x + 3, zone.y + 4, zone.w, zone.h, 4);
+        ctx.fill();
+
+        ctx.fillStyle = occupied ? "#14532d" : "#8b7355";
+        ctx.strokeStyle = occupied ? "#34d399" : "#4a331d";
+        ctx.lineWidth = occupied ? 2.1 : 1.5;
+        ctx.beginPath();
+        ctx.roundRect(zone.x, zone.y, zone.w, zone.h, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Canvas tent ridge & flap lines
+        ctx.strokeStyle = occupied ? "rgba(110, 231, 183, 0.65)" : "rgba(62, 46, 26, 0.55)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(zone.x + 4, cy);
+        ctx.lineTo(zone.x + zone.w - 4, cy);
+        ctx.stroke();
+
+        // Small hanging lantern status dot
+        ctx.beginPath();
+        ctx.arc(zone.x + zone.w - 8, zone.y + 9, 3, 0, Math.PI * 2);
+        ctx.fillStyle = occupied ? "#34d399" : "#fde047";
         ctx.fill();
 
         ctx.font = "bold 9px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = occupied ? "#6ee7b7" : "#94a3b8";
-        ctx.fillText(occupied ? "HIDDEN" : "LOCKER", zone.x + zone.w / 2, zone.y + zone.h - 12);
+        ctx.fillStyle = occupied ? "#a7f3d0" : "#fef3c7";
+        ctx.fillText(occupied ? "HIDDEN" : "TENT", cx, zone.y + zone.h - 10);
       } else {
         const occupied = player && CollisionSystem.circleCenterInRect(player, zone);
         const active = occupied && player.isHiding;
 
-        ctx.fillStyle = active
-          ? "rgba(16, 185, 129, 0.16)"
-          : "rgba(3, 7, 14, 0.62)";
-        ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+        // Lush layered fern & bush cover patch
+        ctx.fillStyle = active ? "rgba(16, 185, 129, 0.24)" : "rgba(8, 28, 16, 0.42)";
+        ctx.beginPath();
+        ctx.roundRect(zone.x, zone.y, zone.w, zone.h, 10);
+        ctx.fill();
+
+        const bushCount = Math.max(3, Math.floor((zone.w * zone.h) / 900));
+        for (let i = 0; i < bushCount; i++) {
+          const bx = zone.x + 12 + ForestEnvRenderer.hash(i * 13 + zone.x) * Math.max(8, zone.w - 24);
+          const by = zone.y + 12 + ForestEnvRenderer.hash(i * 23 + zone.y) * Math.max(8, zone.h - 24);
+          const br = 9 + (i % 3) * 3.5;
+          ctx.fillStyle = active ? "#15803d" : biome.bushColor;
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = active ? "#4ade80" : biome.treeLight;
+          ctx.globalAlpha = 0.55;
+          ctx.beginPath();
+          ctx.arc(bx - br * 0.22, by - br * 0.22, br * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
 
         ctx.strokeStyle = active
-          ? "rgba(52, 211, 153, 0.72)"
-          : "rgba(34, 211, 238, 0.25)";
-        ctx.lineWidth = active ? 1.75 : 1.2;
+          ? "rgba(52, 211, 153, 0.85)"
+          : "rgba(134, 239, 172, 0.35)";
+        ctx.lineWidth = active ? 1.85 : 1.15;
         ctx.setLineDash([4, 4]);
-        ctx.strokeRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1);
+        ctx.beginPath();
+        ctx.roundRect(zone.x + 0.5, zone.y + 0.5, zone.w - 1, zone.h - 1, 10);
+        ctx.stroke();
         ctx.setLineDash([]);
 
         ctx.font = "bold 9px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = active ? "#6ee7b7" : "rgba(148, 163, 184, 0.55)";
-        ctx.fillText(active ? "HIDDEN" : "COVER", zone.x + zone.w / 2, zone.y + zone.h / 2);
+        ctx.fillStyle = active ? "#bbf7d0" : "rgba(220, 252, 231, 0.72)";
+        ctx.fillText(active ? "HIDDEN" : "BUSH", cx, cy);
       }
     }
     ctx.restore();
@@ -4288,22 +4837,24 @@ class LevelSystem {
 
   renderSpawnZone(ctx) {
     const sp = this.current.playerSpawn;
-    const size = 46;
+    const size = 48;
     const x = sp.x - size / 2;
     const y = sp.y - size / 2;
     ctx.save();
-    ctx.fillStyle = "rgba(34, 211, 238, 0.08)";
-    ctx.fillRect(x, y, size, size);
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.38)";
-    ctx.lineWidth = 1.25;
+    ctx.fillStyle = "rgba(254, 240, 138, 0.1)";
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, size * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(134, 239, 172, 0.5)";
+    ctx.lineWidth = 1.4;
     ctx.setLineDash([4, 4]);
-    ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+    ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.font = "bold 9px Consolas, monospace";
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(103, 232, 249, 0.75)";
-    ctx.fillText("START", sp.x, y + size + 11);
+    ctx.fillStyle = "rgba(220, 252, 231, 0.85)";
+    ctx.fillText("CAMP START", sp.x, y + size + 12);
     ctx.restore();
   }
 
@@ -4316,61 +4867,52 @@ class LevelSystem {
     const openFrac = CollisionSystem.clamp(this.doorOpenProgress, 0, 1);
 
     ctx.save();
-    // Door floor threshold
+    // Wooden extraction threshold deck
     ctx.fillStyle = unlocked
-      ? `rgba(16, 185, 129, ${0.2 + 0.08 * Math.sin(this.pulse)})`
-      : "rgba(30, 41, 59, 0.55)";
+      ? `rgba(16, 185, 129, ${0.24 + 0.08 * Math.sin(this.pulse)})`
+      : "#4a3321";
     ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
 
-    // Animated sliding double security doors (open outward when objective complete)
+    // Timber double gate leaves sliding open outward when objective complete
     const halfW = exit.w / 2;
     const slideOffset = openFrac * (halfW - 6);
     const panelW = Math.max(4, halfW - slideOffset);
-    ctx.fillStyle = unlocked ? "rgba(16, 185, 129, 0.26)" : "rgba(15, 23, 42, 0.85)";
+    ctx.fillStyle = unlocked ? "rgba(21, 128, 61, 0.48)" : "#5c3d24";
     ctx.fillRect(exit.x + 1, exit.y + 1, panelW, exit.h - 2);
     ctx.fillRect(exit.x + exit.w - panelW - 1, exit.y + 1, panelW, exit.h - 2);
 
     ctx.strokeStyle = unlocked
       ? `rgba(52, 211, 153, ${glow})`
-      : "rgba(245, 158, 11, 0.45)";
-    ctx.lineWidth = 2;
+      : "rgba(217, 119, 6, 0.65)";
+    ctx.lineWidth = 2.2;
     ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
 
-    // Animated exit portal ring inside open door
+    // Spirit beacon ring inside open timber archway
     const ringRadius = 18 + Math.sin(this.pulse * 1.6) * 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = unlocked ? "rgba(52, 211, 153, 0.8)" : "rgba(245, 158, 11, 0.28)";
+    ctx.strokeStyle = unlocked ? "rgba(110, 231, 183, 0.85)" : "rgba(251, 191, 36, 0.35)";
     ctx.lineWidth = 1.75;
     ctx.setLineDash([6, 4]);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Corner bracket accents for extraction door
-    const b = 10;
-    ctx.strokeStyle = unlocked ? "#34d399" : "#f59e0b";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(exit.x, exit.y + b);
-    ctx.lineTo(exit.x, exit.y);
-    ctx.lineTo(exit.x + b, exit.y);
-    ctx.moveTo(exit.x + exit.w - b, exit.y);
-    ctx.lineTo(exit.x + exit.w, exit.y);
-    ctx.lineTo(exit.x + exit.w, exit.y + b);
-    ctx.moveTo(exit.x, exit.y + exit.h - b);
-    ctx.lineTo(exit.x, exit.y + exit.h);
-    ctx.lineTo(exit.x + b, exit.y + exit.h);
-    ctx.moveTo(exit.x + exit.w - b, exit.y + exit.h);
-    ctx.lineTo(exit.x + exit.w, exit.y + exit.h);
-    ctx.lineTo(exit.x + exit.w, exit.y + exit.h - b);
-    ctx.stroke();
+    // Corner wooden gate posts
+    ctx.fillStyle = "#3b2614";
+    for (const [px, py] of [
+      [exit.x - 3, exit.y - 3],
+      [exit.x + exit.w - 5, exit.y - 3],
+      [exit.x - 3, exit.y + exit.h - 5],
+      [exit.x + exit.w - 5, exit.y + exit.h - 5]
+    ]) {
+      ctx.fillRect(px, py, 8, 8);
+    }
 
-    // Door label & overhead status banner
     ctx.font = "bold 10px Consolas, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = unlocked ? "#6ee7b7" : "#fbbf24";
-    ctx.fillText(unlocked ? "EXIT OPEN" : "DOOR LOCKED", cx, cy);
+    ctx.fillStyle = unlocked ? "#a7f3d0" : "#fde68a";
+    ctx.fillText(unlocked ? "GATE OPEN" : "GATE LOCKED", cx, cy);
     ctx.restore();
   }
 
@@ -4386,20 +4928,20 @@ class LevelSystem {
       ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.12)" : "rgba(245, 158, 11, 0.12)";
       ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
 
-      // Sliding security barrier panels (vertical or horizontal depending on gate aspect)
+      // Heavy timber palisade sliding gate panels
       const isVertical = gate.h >= gate.w;
       if (isVertical) {
         const halfH = gate.h / 2;
         const slide = openFrac * (halfH - 6);
         const panelH = Math.max(4, halfH - slide);
-        ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.3)" : "rgba(245, 158, 11, 0.28)";
+        ctx.fillStyle = gate.unlocked ? "rgba(21, 128, 61, 0.42)" : "#5c3b22";
         ctx.fillRect(gate.x + 2, gate.y + 1, gate.w - 4, panelH);
         ctx.fillRect(gate.x + 2, gate.y + gate.h - panelH - 1, gate.w - 4, panelH);
       } else {
         const halfW = gate.w / 2;
         const slide = openFrac * (halfW - 6);
         const panelW = Math.max(4, halfW - slide);
-        ctx.fillStyle = gate.unlocked ? "rgba(16, 185, 129, 0.3)" : "rgba(245, 158, 11, 0.28)";
+        ctx.fillStyle = gate.unlocked ? "rgba(21, 128, 61, 0.42)" : "#5c3b22";
         ctx.fillRect(gate.x + 1, gate.y + 2, panelW, gate.h - 4);
         ctx.fillRect(gate.x + gate.w - panelW - 1, gate.y + 2, panelW, gate.h - 4);
       }
@@ -4472,7 +5014,7 @@ class LevelSystem {
       if (this.current.requireAllSwitches && swTotal > 0) {
         parts.push(`SWITCHES (${swDone}/${swTotal})`);
       }
-      label = `EXIT LOCKED // ${parts.join(" · ")}`;
+      label = `EXIT LOCKED // ${parts.join(" Â· ")}`;
     }
     ctx.font = "bold 11px Consolas, monospace";
     const textW = ctx.measureText(label).width;
@@ -4518,84 +5060,81 @@ class LevelSystem {
   }
 
   renderWalls(ctx) {
-    const theme = this.current ? this.current.theme : "";
-    const isApex = theme === "apex";
-    const isCitadel = theme === "citadel";
+    const levelId = this.current ? this.current.id : 1;
+    const biome = ForestEnvRenderer.getBiome(levelId);
     ctx.save();
-    // Subtle reactor core ring & zone labels for Level 5 / Level 6 unique atmosphere
-    if (isApex || isCitadel) {
-      ctx.save();
-      const ringCenter = isCitadel ? { x: 760, y: 400 } : { x: 739, y: 359 };
-      ctx.strokeStyle = isCitadel
-        ? "rgba(244, 63, 94, 0.22)"
-        : "rgba(167, 139, 250, 0.16)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(ringCenter.x, ringCenter.y, isCitadel ? 84 : 68, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = isCitadel
-        ? "rgba(251, 191, 36, 0.18)"
-        : "rgba(34, 211, 238, 0.12)";
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.arc(ringCenter.x, ringCenter.y, isCitadel ? 124 : 96, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (isCitadel) {
-        ctx.strokeStyle = "rgba(244, 63, 94, 0.12)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(ringCenter.x - 140, ringCenter.y);
-        ctx.lineTo(ringCenter.x + 140, ringCenter.y);
-        ctx.moveTo(ringCenter.x, ringCenter.y - 140);
-        ctx.lineTo(ringCenter.x, ringCenter.y + 140);
-        ctx.stroke();
+
+    if (this.current && Array.isArray(this.current.zoneLabels)) {
+      ctx.font = "bold 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(254, 243, 199, 0.52)";
+      for (const zl of this.current.zoneLabels) {
+        ctx.fillText(zl.text, zl.x, zl.y);
       }
-      if (this.current && Array.isArray(this.current.zoneLabels)) {
-        ctx.font = "bold 10px Consolas, monospace";
-        ctx.textAlign = "center";
-        ctx.fillStyle = isCitadel
-          ? "rgba(251, 191, 36, 0.5)"
-          : "rgba(196, 181, 253, 0.42)";
-        for (const zl of this.current.zoneLabels) {
-          ctx.fillText(zl.text, zl.x, zl.y);
-        }
-      }
-      ctx.restore();
     }
 
-    // Drop shadows first so walls sit crisply above floor
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    // Cast shadows beneath timber palisades & forest ridges
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
     for (const wall of this.walls) {
       ctx.fillRect(wall.x + 5, wall.y + 6, wall.w, wall.h);
     }
 
     for (const wall of this.walls) {
+      // Timber/stone ridge wall fill
       const grad = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.h);
-      if (isCitadel) {
-        grad.addColorStop(0, "#2b141e");
-        grad.addColorStop(1, "#140a10");
-      } else {
-        grad.addColorStop(0, isApex ? "#21183a" : "#1a283b");
-        grad.addColorStop(1, isApex ? "#120e22" : "#101927");
-      }
+      grad.addColorStop(0, biome.wallTop);
+      grad.addColorStop(1, biome.wallEdge);
       ctx.fillStyle = grad;
       ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
-      // Inner structural bevel & crisp collision boundary outline
-      ctx.strokeStyle = isCitadel
-        ? "rgba(244, 63, 94, 0.46)"
-        : isApex
-          ? "rgba(167, 139, 250, 0.42)"
-          : "rgba(34, 211, 238, 0.34)";
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
+      // Bark/stone grain lines
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.lineWidth = 1;
+      if (wall.w >= wall.h) {
+        for (let px = wall.x + 14; px < wall.x + wall.w - 6; px += 16) {
+          ctx.beginPath();
+          ctx.moveTo(px, wall.y + 2);
+          ctx.lineTo(px, wall.y + wall.h - 2);
+          ctx.stroke();
+        }
+      } else {
+        for (let py = wall.y + 14; py < wall.y + wall.h - 6; py += 16) {
+          ctx.beginPath();
+          ctx.moveTo(wall.x + 2, py);
+          ctx.lineTo(wall.x + wall.w - 2, py);
+          ctx.stroke();
+        }
+      }
 
-      if (wall.w > 24 && wall.h > 24) {
-        ctx.strokeStyle = isCitadel
-          ? "rgba(251, 191, 36, 0.14)"
-          : "rgba(148, 163, 184, 0.1)";
-        ctx.strokeRect(wall.x + 4.5, wall.y + 4.5, wall.w - 9, wall.h - 9);
+      // Mossy outline
+      ctx.strokeStyle = biome.wallAccent;
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
+      ctx.globalAlpha = 1;
+
+      // Lush tree canopies perched along thick forest walls & perimeter ridges
+      if (wall.w >= 26 && wall.h >= 26) {
+        const area = wall.w * wall.h;
+        const treeCount = Math.min(7, Math.max(1, Math.floor(area / 3200)));
+        for (let t = 0; t < treeCount; t++) {
+          const tx = wall.x + 14 + ForestEnvRenderer.hash(t * 19 + wall.x + levelId) * Math.max(4, wall.w - 28);
+          const ty = wall.y + 14 + ForestEnvRenderer.hash(t * 29 + wall.y + levelId) * Math.max(4, wall.h - 28);
+          const tr = Math.min(20, Math.max(11, Math.min(wall.w, wall.h) * 0.46));
+          ForestEnvRenderer.drawTree(ctx, tx, ty, tr, biome, t + levelId);
+        }
+      } else {
+        // Smaller hedge tufts along narrow timber walls
+        const horiz = wall.w >= wall.h;
+        const len = horiz ? wall.w : wall.h;
+        const step = 62;
+        for (let off = 22; off < len - 18; off += step) {
+          const tx = horiz ? wall.x + off : wall.x + wall.w * 0.5;
+          const ty = horiz ? wall.y + wall.h * 0.5 : wall.y + off;
+          if (ForestEnvRenderer.hash(tx * 0.7 + ty * 1.1 + levelId) > 0.35) {
+            ForestEnvRenderer.drawTree(ctx, tx, ty, 12.5, biome, Math.floor(off) + levelId);
+          }
+        }
       }
     }
     ctx.restore();
@@ -4622,48 +5161,109 @@ class LevelSystem {
 
   renderSingleObstacle(ctx, obs) {
     // Cast shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
-    ctx.fillRect(obs.x + 4, obs.y + 5, obs.w, obs.h);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.beginPath();
+    ctx.roundRect(obs.x + 4, obs.y + 5, obs.w, obs.h, 4);
+    ctx.fill();
 
     if (obs.kind === "console") {
-      ctx.fillStyle = obs.hacked ? "#0c2724" : "#162436";
-      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
-      ctx.strokeStyle = obs.hacked
-        ? "rgba(16, 185, 129, 0.65)"
-        : "rgba(56, 189, 248, 0.42)";
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
-      // Illuminated server/terminal strips
-      ctx.fillStyle = obs.hacked ? "rgba(52, 211, 153, 0.72)" : "rgba(34, 211, 238, 0.45)";
-      ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, 4);
-      ctx.fillStyle = obs.hacked ? "rgba(16, 185, 129, 0.85)" : "rgba(16, 185, 129, 0.55)";
-      ctx.fillRect(obs.x + 6, obs.y + obs.h - 10, 10, 3);
-    } else if (obs.kind === "pillar") {
-      ctx.fillStyle = "#1a2638";
-      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      // Forest ranger signal map stand with glowing lantern
+      ctx.fillStyle = obs.hacked ? "#14532d" : "#5c3d24";
+      ctx.strokeStyle = obs.hacked ? "#4ade80" : "#2e1c0e";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
-      ctx.strokeRect(obs.x + 7.5, obs.y + 7.5, obs.w - 15, obs.h - 15);
-    } else {
-      // Tactical crate (with cyan/amber edge if pushable)
-      ctx.fillStyle = obs.pushable ? "#1c2d3d" : "#1b2836";
-      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
-      ctx.strokeStyle = obs.pushable
-        ? "rgba(56, 189, 248, 0.58)"
-        : "rgba(245, 158, 11, 0.35)";
-      ctx.lineWidth = 1.35;
-      ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+      ctx.beginPath();
+      ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 3);
+      ctx.fill();
+      ctx.stroke();
+      // Parchment map / signal panel
+      ctx.fillStyle = obs.hacked ? "#86efac" : "#fef3c7";
+      ctx.fillRect(obs.x + 5, obs.y + 5, Math.max(6, obs.w - 10), Math.max(6, obs.h * 0.48));
+      // Glowing indicator lantern
+      ctx.fillStyle = obs.hacked ? "#34d399" : "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(obs.x + obs.w - 8, obs.y + obs.h - 8, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.kind === "pillar") {
+      // Elevated wooden forest watchtower base
+      ctx.fillStyle = "#5c3d24";
+      ctx.strokeStyle = "#2b1a0c";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Deck planks & cross-bracing
+      ctx.strokeStyle = "#3e2612";
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(obs.x + 4, obs.y + 4);
       ctx.lineTo(obs.x + obs.w - 4, obs.y + obs.h - 4);
       ctx.moveTo(obs.x + obs.w - 4, obs.y + 4);
       ctx.lineTo(obs.x + 4, obs.y + obs.h - 4);
-      ctx.strokeStyle = obs.pushable
-        ? "rgba(56, 189, 248, 0.26)"
-        : "rgba(245, 158, 11, 0.16)";
       ctx.stroke();
+
+      // Watchtower railing platform
+      if (obs.w > 22 && obs.h > 22) {
+        ctx.fillStyle = "#7c5230";
+        ctx.fillRect(obs.x + 6, obs.y + 6, obs.w - 12, obs.h - 12);
+        ctx.strokeStyle = "#a37043";
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(obs.x + 6.5, obs.y + 6.5, obs.w - 13, obs.h - 13);
+      }
+
+      // Corner timber posts + warm lookout lantern
+      ctx.fillStyle = "#2b1a0c";
+      ctx.fillRect(obs.x + 1, obs.y + 1, 6, 6);
+      ctx.fillRect(obs.x + obs.w - 7, obs.y + 1, 6, 6);
+      ctx.fillRect(obs.x + 1, obs.y + obs.h - 7, 6, 6);
+      ctx.fillRect(obs.x + obs.w - 7, obs.y + obs.h - 7, 6, 6);
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(obs.x + obs.w * 0.5, obs.y + obs.h * 0.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.pushable) {
+      // Pushable wooden supply crate (highlighted with bright cyan-emerald edge for clarity)
+      ctx.fillStyle = "#78502d";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 5, obs.y + 5);
+      ctx.lineTo(obs.x + obs.w - 5, obs.y + obs.h - 5);
+      ctx.moveTo(obs.x + obs.w - 5, obs.y + 5);
+      ctx.lineTo(obs.x + 5, obs.y + obs.h - 5);
+      ctx.stroke();
+    } else {
+      // Static timber barricade / stacked firewood logs
+      ctx.fillStyle = "#5c3b22";
+      ctx.strokeStyle = "#2f1d10";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#8a5a32";
+      ctx.lineWidth = 2;
+      const horiz = obs.w >= obs.h;
+      for (let i = 1; i <= 2; i++) {
+        ctx.beginPath();
+        if (horiz) {
+          const ly = obs.y + (obs.h * i) / 3;
+          ctx.moveTo(obs.x + 4, ly);
+          ctx.lineTo(obs.x + obs.w - 4, ly);
+        } else {
+          const lx = obs.x + (obs.w * i) / 3;
+          ctx.moveTo(lx, obs.y + 4);
+          ctx.lineTo(lx, obs.y + obs.h - 4);
+        }
+        ctx.stroke();
+      }
     }
   }
 
@@ -4705,26 +5305,30 @@ class LevelSystem {
 
       if (b.disabled) continue;
 
-      // Cast shadow & armored security barrier body
-      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-      ctx.fillRect(b.x + 3, b.y + 4, b.w, b.h);
+      // Cast shadow & forest rolling log barrier / trap cart
+      ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
+      ctx.beginPath();
+      ctx.roundRect(b.x + 3, b.y + 4, b.w, b.h, 5);
+      ctx.fill();
 
-      ctx.fillStyle = b.inSafePause ? "#152b2a" : "#2b1622";
-      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = b.inSafePause ? "#3f6212" : "#5c341d";
       ctx.strokeStyle = b.inSafePause
-        ? "rgba(52, 211, 153, 0.85)"
-        : "rgba(244, 63, 94, 0.85)";
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+        ? "rgba(110, 231, 183, 0.9)"
+        : "rgba(248, 113, 113, 0.9)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 5);
+      ctx.fill();
+      ctx.stroke();
 
-      // Glowing laser core strip
+      // Iron warning band & glowing lantern strip
       ctx.fillStyle = b.inSafePause
-        ? "rgba(110, 231, 183, 0.78)"
-        : "rgba(251, 113, 133, 0.78)";
+        ? "rgba(134, 239, 172, 0.85)"
+        : "rgba(251, 146, 60, 0.9)";
       if (b.w >= b.h) {
-        ctx.fillRect(b.x + 4, b.y + b.h * 0.5 - 2, b.w - 8, 4);
+        ctx.fillRect(b.x + 5, b.y + b.h * 0.5 - 2, b.w - 10, 4);
       } else {
-        ctx.fillRect(b.x + b.w * 0.5 - 2, b.y + 4, 4, b.h - 8);
+        ctx.fillRect(b.x + b.w * 0.5 - 2, b.y + 5, 4, b.h - 10);
       }
     }
     ctx.restore();
@@ -4749,15 +5353,23 @@ class LevelSystem {
           : "rgba(16, 185, 129, 0.08)";
       ctx.fillRect(lz.x, lz.y, lz.w, lz.h);
 
-      // Emitter nodes on both ends
-      const emitterColor = lz.active ? "#f43f5e" : lz.warning ? "#f59e0b" : "#10b981";
-      ctx.fillStyle = emitterColor;
+      // Wooden stake / totem nodes anchoring the forest tripwire trap
+      const emitterColor = lz.active ? "#ef4444" : lz.warning ? "#f59e0b" : "#4ade80";
+      ctx.fillStyle = "#4a3321";
+      ctx.strokeStyle = emitterColor;
+      ctx.lineWidth = 1.6;
       if (lz.orientation === "horizontal") {
-        ctx.fillRect(lz.x - 4, lz.y + lz.h * 0.5 - 5, 8, 10);
-        ctx.fillRect(lz.x + lz.w - 4, lz.y + lz.h * 0.5 - 5, 8, 10);
+        ctx.beginPath();
+        ctx.roundRect(lz.x - 5, lz.y + lz.h * 0.5 - 6, 10, 12, 2);
+        ctx.roundRect(lz.x + lz.w - 5, lz.y + lz.h * 0.5 - 6, 10, 12, 2);
+        ctx.fill();
+        ctx.stroke();
       } else {
-        ctx.fillRect(lz.x + lz.w * 0.5 - 5, lz.y - 4, 10, 8);
-        ctx.fillRect(lz.x + lz.w * 0.5 - 5, lz.y + lz.h - 4, 10, 8);
+        ctx.beginPath();
+        ctx.roundRect(lz.x + lz.w * 0.5 - 6, lz.y - 5, 12, 10, 2);
+        ctx.roundRect(lz.x + lz.w * 0.5 - 6, lz.y + lz.h - 5, 12, 10, 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
       // Compact laser state badge (always visible: ON, WARN, SAFE, or OFF)
@@ -4847,19 +5459,24 @@ class LevelSystem {
         ctx.setLineDash([]);
       }
 
-      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-      ctx.fillRect(sw.x + 2, sw.y + 3, sw.w, sw.h);
+      // Wooden camp lever post
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+      ctx.beginPath();
+      ctx.roundRect(sw.x + 2, sw.y + 3, sw.w, sw.h, 4);
+      ctx.fill();
 
-      ctx.fillStyle = sw.activated ? "#0f2c27" : "#17253a";
-      ctx.fillRect(sw.x, sw.y, sw.w, sw.h);
-      ctx.strokeStyle = sw.activated ? "#10b981" : "#38bdf8";
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(sw.x + 0.5, sw.y + 0.5, sw.w - 1, sw.h - 1);
+      ctx.fillStyle = sw.activated ? "#14532d" : "#5c3d24";
+      ctx.strokeStyle = sw.activated ? "#4ade80" : "#f59e0b";
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.roundRect(sw.x, sw.y, sw.w, sw.h, 4);
+      ctx.fill();
+      ctx.stroke();
 
-      // Center indicator LED
+      // Lever knob indicator
       ctx.beginPath();
       ctx.arc(sw.x + sw.w * 0.5, sw.y + sw.h * 0.5, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = sw.activated ? "#34d399" : "#f43f5e";
+      ctx.fillStyle = sw.activated ? "#34d399" : "#f87171";
       ctx.fill();
 
       // Switch status & linked laser status label
@@ -5092,11 +5709,12 @@ class RenderSystem {
     const scale = this.lightScale;
     const lctx = this.lightCtx;
 
-    // 1. Fill ambient stealth darkness veil
+    // 1. Fill biome-specific natural forest lighting veil
+    const biome = ForestEnvRenderer.getBiome(levels.current ? levels.current.id : 1);
     lctx.save();
     lctx.globalCompositeOperation = "source-over";
     lctx.clearRect(0, 0, lw, lh);
-    lctx.fillStyle = "rgba(3, 6, 12, 0.52)";
+    lctx.fillStyle = biome.ambientVeil || "rgba(8, 22, 16, 0.34)";
     lctx.fillRect(0, 0, lw, lh);
 
     // 2. Carve radial light pools (destination-out)
@@ -5127,9 +5745,12 @@ class RenderSystem {
       );
     }
 
-    // Corridor / room overhead lamps
+    // Corridor / room overhead lamps & forest campfire warm pool
     for (const light of levels.lights) {
-      carveLight(light.x, light.y, light.radius, 0.72);
+      carveLight(light.x, light.y, light.radius, 0.78);
+    }
+    if (biome.campPos) {
+      carveLight(biome.campPos.x, biome.campPos.y, 130, 0.92);
     }
 
     // Active intel cores & extraction zone
@@ -5348,7 +5969,7 @@ class RenderSystem {
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    // Blit cached floor, corridors, walls, and obstacles in a single draw call
+      // Blit cached forest terrain, river, bridges, walls, and obstacles in a single draw call
     ctx.drawImage(
       this.staticEnvCanvas,
       0,
@@ -5356,6 +5977,9 @@ class RenderSystem {
       levels.worldWidth,
       levels.worldHeight
     );
+
+    // Animate flowing water ripples, waterfalls, campfires & fireflies
+    ForestEnvRenderer.drawDynamicWaterAndAmbient(ctx, levels, levels.pulse);
 
     levels.renderSpawnZone(ctx);
     levels.renderHideZones(ctx, player);
@@ -6914,7 +7538,7 @@ class GameEngine {
     this.dom.hudLevel.textContent = `${lvlNum} / ${totalNum}`;
 
     if (this.levels.current && this.levels.current.requireAllSwitches && this.levels.switches.length > 0) {
-      this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} · SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
+      this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} Â· SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
     } else {
       this.dom.hudIntel.textContent = `${this.levels.collectedCount()} / ${this.levels.objectives.length}`;
     }
@@ -6975,7 +7599,7 @@ class GameEngine {
       this.canvasFrame.classList.add("state-caution");
     } else if (this.atLockedExit) {
       const missing = this.levels.getMissingExitRequirements();
-      badge.textContent = missing.length > 0 ? `EXIT LOCKED: ${missing.join(" · ")}` : "EXIT LOCKED";
+      badge.textContent = missing.length > 0 ? `EXIT LOCKED: ${missing.join(" Â· ")}` : "EXIT LOCKED";
       badge.classList.add("status-caution");
       this.canvasFrame.classList.add("state-caution");
     } else if (this.state === GAME_STATES.PLAYING && this.levels.allObjectivesCollected()) {
@@ -7017,17 +7641,17 @@ class GameEngine {
       d.overlayCard.classList.add("is-alert");
       if (this.timeoutGameOver) {
         d.overlayEyebrow.textContent = `TIME EXPIRED // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER — TIME UP";
+        d.overlayTitle.textContent = "GAME OVER â€” TIME UP";
         d.overlayMessage.textContent =
           "Extraction window closed before all intel was secured. Use shortcuts and disable barriers to save time.";
       } else if (this.laserTripGameOver) {
         d.overlayEyebrow.textContent = `LASER TRIPWIRE // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER — LASER BREACH";
+        d.overlayTitle.textContent = "GAME OVER â€” LASER BREACH";
         d.overlayMessage.textContent =
           "You crossed an active laser security grid. Locate and toggle the linked laser switch before passing.";
       } else {
         d.overlayEyebrow.textContent = `DETECTION ALERT // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER — DETECTED";
+        d.overlayTitle.textContent = "GAME OVER â€” DETECTED";
         d.overlayMessage.textContent =
           "Security patrol locked onto your position. Use lockers, cover zones, and obstacles to break line of sight.";
       }
@@ -7044,7 +7668,7 @@ class GameEngine {
         "All intel secured and extraction confirmed through the exit door.";
       const nextDef = this.levels.definitions[this.levels.currentIndex + 1];
       if (nextDef) {
-        d.overlayUnlockBanner.textContent = `LEVEL ${nextDef.id} UNLOCKED: ${nextDef.code} — ${nextDef.name}`;
+        d.overlayUnlockBanner.textContent = `LEVEL ${nextDef.id} UNLOCKED: ${nextDef.code} â€” ${nextDef.name}`;
         d.overlayUnlockBanner.hidden = false;
       }
       d.overlayStats.hidden = false;
@@ -7075,10 +7699,10 @@ class GameEngine {
       this.scoreSystem.markCampaignCompleted();
       this.scoreSystem.saveHighScore();
       d.overlayEyebrow.textContent = `${sectorLabel} // FINAL MISSION COMPLETE`;
-      d.overlayTitle.textContent = "OPERATION COMPLETE — VICTORY";
+      d.overlayTitle.textContent = "OPERATION COMPLETE â€” VICTORY";
       d.overlayMessage.textContent =
         "All final objectives secured and extraction confirmed. Your score, unlocked levels, and achievements have been saved.";
-      d.overlayUnlockBanner.textContent = `CAMPAIGN COMPLETE — ALL ${this.levels.totalLevels} SECTORS UNLOCKED & SAVED`;
+      d.overlayUnlockBanner.textContent = `CAMPAIGN COMPLETE â€” ALL ${this.levels.totalLevels} SECTORS UNLOCKED & SAVED`;
       d.overlayUnlockBanner.hidden = false;
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
@@ -7115,7 +7739,7 @@ class GameEngine {
           .map(
             (a) =>
               `<div class="achievement-chip${a.unlocked ? " is-unlocked" : ""}">` +
-              `<span class="achievement-chip-title">${a.unlocked ? "★ " : ""}${a.title}</span>` +
+              `<span class="achievement-chip-title">${a.unlocked ? "â˜… " : ""}${a.title}</span>` +
               `<span class="achievement-chip-desc">${a.desc}</span>` +
               `</div>`
           )
