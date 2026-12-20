@@ -52,9 +52,632 @@ const GUARD_STATES = Object.freeze({
 const PLAYER_STANCES = Object.freeze({
   STANDING: "STANDING",
   WALKING: "WALKING",
+  RUNNING: "RUNNING",
   CROUCHING: "CROUCHING",
   HIDING: "HIDING"
 });
+
+/**
+ * Procedural top-down articulated human character renderer.
+ * Draws unique human operatives, forest guards, hunters, and patrol officers
+ * facing +X with smooth idle, walk, run, crouch, and hide animations.
+ */
+const HUMAN_APPEARANCE_PRESETS = Object.freeze({
+  player: {
+    role: "player",
+    skin: "#e8be9e",
+    skinShade: "#c99672",
+    hair: "#1e2430",
+    hairHighlight: "#3b4860",
+    hairStyle: "ponytail",
+    outfitPrimary: "#134e5e",
+    outfitSecondary: "#0c2b36",
+    outfitAccent: "#22d3ee",
+    vestColor: "#1f2937",
+    scarfColor: "#0e7490",
+    bootColor: "#111827",
+    gloveColor: "#1e293b",
+    packType: "stealth_pack",
+    hatStyle: "none",
+    heldItem: "scanner",
+    shoulderWidth: 11.5,
+    headRadius: 7.4
+  },
+  forest_guard: {
+    role: "forest_guard",
+    skin: "#dfb08c",
+    skinShade: "#b8825c",
+    hair: "#4a3222",
+    hairHighlight: "#6b4a33",
+    hairStyle: "short",
+    outfitPrimary: "#2f5233",
+    outfitSecondary: "#1f3822",
+    outfitAccent: "#a3e635",
+    vestColor: "#4b382a",
+    scarfColor: "#3f6212",
+    bootColor: "#2c1e16",
+    gloveColor: "#3b2a1e",
+    packType: "ranger_pack",
+    hatStyle: "ranger_hat",
+    heldItem: "flashlight",
+    shoulderWidth: 12.6,
+    headRadius: 7.5
+  },
+  hunter: {
+    role: "hunter",
+    skin: "#c68e68",
+    skinShade: "#9d6846",
+    hair: "#2d1f18",
+    hairHighlight: "#543a2c",
+    hairStyle: "braid",
+    outfitPrimary: "#5c3424",
+    outfitSecondary: "#381f15",
+    outfitAccent: "#f59e0b",
+    vestColor: "#292524",
+    scarfColor: "#92400e",
+    bootColor: "#1c1917",
+    gloveColor: "#3f2e21",
+    packType: "quiver",
+    hatStyle: "hood",
+    heldItem: "bow",
+    shoulderWidth: 12.0,
+    headRadius: 7.4
+  },
+  patrol: {
+    role: "patrol",
+    skin: "#f0c8a8",
+    skinShade: "#cf9e7a",
+    hair: "#2c221e",
+    hairHighlight: "#4f3e36",
+    hairStyle: "sidepart",
+    outfitPrimary: "#334155",
+    outfitSecondary: "#1e293b",
+    outfitAccent: "#fb7185",
+    vestColor: "#0f172a",
+    scarfColor: "#475569",
+    bootColor: "#0f172a",
+    gloveColor: "#1e293b",
+    packType: "radio_rig",
+    hatStyle: "cap",
+    heldItem: "flashlight",
+    shoulderWidth: 12.4,
+    headRadius: 7.4
+  }
+});
+
+class HumanCharacterRenderer {
+  static buildProfile(presetKey = "patrol", overrides = {}) {
+    const base = HUMAN_APPEARANCE_PRESETS[presetKey] || HUMAN_APPEARANCE_PRESETS.patrol;
+    return { ...base, ...overrides };
+  }
+
+  static draw(ctx, profile, anim = {}) {
+    const {
+      walkPhase = 0,
+      idlePhase = 0,
+      isMoving = false,
+      runBlend = 0,
+      crouchBlend = 0,
+      isHiding = false,
+      isSneaking = false,
+      alertState = null,
+      accentOverride = null,
+      scale = 1,
+      alpha = 1
+    } = anim;
+
+    const accent = accentOverride || profile.outfitAccent;
+    const isAlert = alertState === GUARD_STATES.ALERT;
+    const isSuspicious = alertState === GUARD_STATES.SUSPICIOUS;
+    const motionAmp = isMoving ? 0.65 + runBlend * 0.55 - crouchBlend * 0.35 : 0;
+    const stride = isMoving ? Math.sin(walkPhase) : 0;
+    const counterStride = -stride;
+    const bob = isMoving
+      ? Math.abs(Math.sin(walkPhase)) * (0.025 + runBlend * 0.045)
+      : Math.sin(idlePhase) * 0.022;
+    const shoulderTwist = stride * (0.08 + runBlend * 0.09) * (1 - crouchBlend * 0.45);
+    const forwardLean = runBlend * 2.4 + crouchBlend * 1.4;
+    const bodyScaleX = scale * (1 - crouchBlend * 0.1 + bob);
+    const bodyScaleY = scale * (1 - crouchBlend * 0.16 - bob * 0.35);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.scale(bodyScaleX, bodyScaleY);
+
+    // 1. Boots / legs animated along facing axis (+X)
+    const footStrideRange = (isSneaking ? 3.8 : 5.4) + runBlend * 3.4;
+    const footY = 6.2 - crouchBlend * 0.8;
+    const drawBoot = (x, y, angle) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = profile.bootColor;
+      ctx.strokeStyle = "rgba(0,0,0,0.65)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(1.2, 0, 4.9, 2.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Boot toe highlight
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.beginPath();
+      ctx.ellipse(2.9, -0.5, 1.8, 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawBoot(stride * footStrideRange * (isMoving ? 1 : 0.15) - 0.8, -footY, stride * 0.08);
+    drawBoot(counterStride * footStrideRange * (isMoving ? 1 : 0.15) - 0.8, footY, counterStride * 0.08);
+
+    // 2. Flowing scarf / cloak tail / hair braid behind torso
+    const sway = isMoving ? Math.cos(walkPhase) * (1.8 + runBlend * 2.1) : Math.sin(idlePhase * 1.4) * 1.1;
+    const tailLen = (profile.role === "player" ? 11.5 : profile.role === "hunter" ? 10 : 7) + runBlend * 4.5 - crouchBlend * 2.5;
+    if (profile.role === "player" || profile.role === "hunter" || profile.role === "forest_guard") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-4, -5.5);
+      ctx.quadraticCurveTo(-tailLen * 0.8, -2 + sway * 0.8, -tailLen - 3, 1.5 + sway);
+      ctx.quadraticCurveTo(-tailLen * 0.75, 4.8 + sway * 0.5, -4, 5.5);
+      ctx.closePath();
+      ctx.fillStyle = profile.role === "player" ? (isHiding ? "#064e3b" : profile.scarfColor) : profile.outfitSecondary;
+      ctx.fill();
+      ctx.strokeStyle = profile.role === "player" ? "rgba(103, 232, 249, 0.4)" : "rgba(0,0,0,0.45)";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Secondary scarf ribbon for the player operative
+      if (profile.role === "player") {
+        ctx.beginPath();
+        ctx.moveTo(-3, 2);
+        ctx.quadraticCurveTo(-tailLen * 0.7, 5.5 + sway * 0.9, -tailLen - 1, 7.5 + sway * 1.15);
+        ctx.strokeStyle = isSneaking || isHiding ? "#34d399" : "#22d3ee";
+        ctx.lineWidth = 2.1;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Upper body group (shoulder twist + subtle forward lean when running/crouching)
+    ctx.save();
+    ctx.translate(forwardLean * 0.6, 0);
+    ctx.rotate(shoulderTwist);
+
+    const sw = profile.shoulderWidth;
+
+    // Back equipment (backpack / quiver / ranger pack / radio rig)
+    if (profile.packType === "stealth_pack") {
+      ctx.fillStyle = "#111827";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-12.2, -6.4, 7.2, 12.8, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      // Small pack indicator pip
+      ctx.fillStyle = isHiding || isSneaking ? "#34d399" : "#22d3ee";
+      ctx.beginPath();
+      ctx.arc(-9.2, 0, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (profile.packType === "ranger_pack") {
+      ctx.fillStyle = "#5c4028";
+      ctx.strokeStyle = "#2b1d12";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-12.4, -7.2, 7.4, 14.4, 2.8);
+      ctx.fill();
+      ctx.stroke();
+      // Rolled bedroll on top of pack
+      ctx.fillStyle = "#657d47";
+      ctx.beginPath();
+      ctx.roundRect(-11.2, -8.2, 4.2, 16.4, 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (profile.packType === "quiver") {
+      // Leather quiver slung diagonally across back
+      ctx.save();
+      ctx.rotate(-0.35);
+      ctx.fillStyle = "#3f2618";
+      ctx.strokeStyle = "#1f120b";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-10.8, -6.8, 5.2, 12.6, 2);
+      ctx.fill();
+      ctx.stroke();
+      // Arrow fletchings poking out
+      for (let i = -3; i <= 3; i += 3) {
+        ctx.fillStyle = i === 0 ? "#f59e0b" : "#e7e5e4";
+        ctx.beginPath();
+        ctx.arc(-11.2, i - 0.5, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (profile.packType === "radio_rig") {
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-10.6, -5.8, 5.2, 11.6, 2);
+      ctx.fill();
+      ctx.stroke();
+      // Radio antenna
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-8.5, -5.4);
+      ctx.lineTo(-12.5, -10.2);
+      ctx.stroke();
+      ctx.fillStyle = isAlert ? "#ef4444" : isSuspicious ? "#fbbf24" : "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(-12.5, -10.2, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Articulated arms & hands (swing opposite feet)
+    const armSwing = stride * (3.2 + runBlend * 3.6) * motionAmp;
+    const drawArm = (side, swingOffset, holdsItem) => {
+      const sy = side * (sw - 1.2);
+      const handX = (holdsItem ? 8.8 : 6.4) + swingOffset - crouchBlend * 1.4;
+      const handY = side * (sw - (crouchBlend * 2.2) - (holdsItem ? 1.8 : 0.4));
+
+      // Upper sleeve
+      ctx.strokeStyle = profile.outfitSecondary;
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-1, sy);
+      ctx.quadraticCurveTo(3.2 + swingOffset * 0.4, sy + side * 0.9, handX, handY);
+      ctx.stroke();
+
+      // Sleeve highlight / cuff trim
+      ctx.strokeStyle = profile.outfitPrimary;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-0.5, sy);
+      ctx.quadraticCurveTo(3.0 + swingOffset * 0.4, sy + side * 0.8, handX - 0.8, handY);
+      ctx.stroke();
+
+      // Hand / glove
+      ctx.fillStyle = profile.gloveColor;
+      ctx.strokeStyle = "rgba(0,0,0,0.45)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(handX, handY, 2.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Role-specific held gear
+      if (holdsItem && profile.heldItem === "flashlight") {
+        ctx.save();
+        ctx.translate(handX + 1.8, handY);
+        ctx.fillStyle = "#334155";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.roundRect(0, -1.7, 6.2, 3.4, 1);
+        ctx.fill();
+        ctx.stroke();
+        // Glowing warm lens tip
+        ctx.fillStyle = isAlert ? "#fca5a5" : isSuspicious ? "#fde047" : "#fef08a";
+        ctx.beginPath();
+        ctx.arc(6.1, 0, 1.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (holdsItem && profile.heldItem === "bow") {
+        ctx.save();
+        ctx.translate(handX + 3.2, handY);
+        ctx.strokeStyle = "#78350f";
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(-5, 0, 9.2, -0.78, 0.78);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,255,255,0.45)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-5 + Math.cos(-0.78) * 9.2, Math.sin(-0.78) * 9.2);
+        ctx.lineTo(-5 + Math.cos(0.78) * 9.2, Math.sin(0.78) * 9.2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (holdsItem && profile.heldItem === "scanner" && !isHiding) {
+        ctx.save();
+        ctx.translate(handX + 1.2, handY);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, -1.4, 3.2, 2.8);
+        ctx.fillStyle = isSneaking ? "#34d399" : "#67e8f9";
+        ctx.fillRect(1.6, -0.9, 1.4, 1.8);
+        ctx.restore();
+      }
+    };
+
+    // Left arm & right arm
+    drawArm(-1, -armSwing, false);
+    drawArm(1, profile.heldItem === "flashlight" || profile.heldItem === "bow" ? armSwing * 0.35 : armSwing, true);
+
+    // Torso / jacket shoulders
+    ctx.fillStyle = profile.outfitPrimary;
+    ctx.strokeStyle = profile.outfitSecondary;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(-0.5, 0, 8.6, sw, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tactical vest / leather harness across torso
+    ctx.fillStyle = profile.vestColor;
+    ctx.beginPath();
+    ctx.ellipse(0.3, 0, 5.8, sw * 0.76, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Shoulder straps / epaulettes for clear human silhouette
+    ctx.fillStyle = profile.role === "patrol" ? accent : profile.outfitSecondary;
+    ctx.beginPath();
+    ctx.roundRect(-2.6, -sw + 0.6, 5.2, 3.2, 1.3);
+    ctx.roundRect(-2.6, sw - 3.8, 5.2, 3.2, 1.3);
+    ctx.fill();
+
+    // Jacket collar / scarf ring around neck
+    ctx.fillStyle = profile.scarfColor;
+    ctx.beginPath();
+    ctx.ellipse(1.2, 0, 6.2, 6.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle accent trim on chest/collar
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.arc(1.2, 0, 6.4, -0.75, 0.75);
+    ctx.stroke();
+
+    // 4. Human head (ears, face, nose, eyes, hair, headwear)
+    const headX = 2.6 + runBlend * 0.7;
+    const hr = profile.headRadius;
+
+    // Ears
+    ctx.fillStyle = profile.skinShade;
+    ctx.beginPath();
+    ctx.ellipse(headX - 0.8, -hr + 0.2, 1.6, 1.25, 0, 0, Math.PI * 2);
+    ctx.ellipse(headX - 0.8, hr - 0.2, 1.6, 1.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Face / head base
+    ctx.fillStyle = profile.skin;
+    ctx.strokeStyle = profile.skinShade;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(headX, 0, hr * 1.04, hr * 0.96, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Nose bridge for clear forward human direction
+    ctx.fillStyle = profile.skinShade;
+    ctx.beginPath();
+    ctx.ellipse(headX + hr * 0.92, 0, 1.9, 1.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Natural human eyes & subtle brows (no robotic visor!)
+    const eyeX = headX + hr * 0.56;
+    ctx.fillStyle = "#1f2937";
+    ctx.beginPath();
+    ctx.arc(eyeX, -2.5, 0.95, 0, Math.PI * 2);
+    ctx.arc(eyeX, 2.5, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Beard / stubble option for rugged guards & hunters
+    if (profile.facialHair) {
+      ctx.save();
+      ctx.fillStyle = profile.hair;
+      ctx.beginPath();
+      ctx.arc(headX + 1.2, 0, hr * 0.82, -0.78, 0.78);
+      ctx.arc(headX + 0.2, 0, hr * 0.72, 0.78, -0.78, true);
+      ctx.closePath();
+      ctx.globalAlpha *= 0.65;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 5. Hairstyles (drawn naturally over top/back of skull)
+    HumanCharacterRenderer.drawHair(ctx, headX, hr, profile, sway, runBlend);
+
+    // 6. Optional headwear (ranger hat, hood, patrol cap)
+    HumanCharacterRenderer.drawHeadwear(ctx, headX, hr, profile, accent, isAlert, isSuspicious);
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  static drawHair(ctx, headX, hr, profile, sway, runBlend) {
+    ctx.save();
+    ctx.fillStyle = profile.hair;
+
+    switch (profile.hairStyle) {
+      case "ponytail": {
+        // Full swept hair crown
+        ctx.beginPath();
+        ctx.arc(headX - 0.8, 0, hr * 1.02, Math.PI * 0.34, Math.PI * 1.66);
+        ctx.quadraticCurveTo(headX + 2.8, -hr * 0.3, headX + 1.8, -hr * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        // Flowing bangs on right/left
+        ctx.beginPath();
+        ctx.ellipse(headX + 1.2, -hr * 0.68, 4.4, 2.1, 0.28, 0, Math.PI * 2);
+        ctx.ellipse(headX + 0.8, hr * 0.68, 4.0, 1.9, -0.22, 0, Math.PI * 2);
+        ctx.fill();
+        // Animated ponytail behind head
+        ctx.beginPath();
+        ctx.moveTo(headX - hr * 0.85, -1.8);
+        ctx.quadraticCurveTo(headX - hr - 4.5, sway * 0.7, headX - hr - 8.2 - runBlend * 2.5, 0.8 + sway * 1.1);
+        ctx.quadraticCurveTo(headX - hr - 4.2, 2.8 + sway * 0.5, headX - hr * 0.85, 1.8);
+        ctx.closePath();
+        ctx.fill();
+        // Hair tie
+        ctx.fillStyle = profile.outfitAccent;
+        ctx.beginPath();
+        ctx.ellipse(headX - hr * 0.95, 0, 1.4, 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Gloss highlight
+        ctx.strokeStyle = profile.hairHighlight;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(headX - 0.5, 0, hr * 0.68, Math.PI * 0.8, Math.PI * 1.35);
+        ctx.stroke();
+        break;
+      }
+      case "bun": {
+        ctx.beginPath();
+        ctx.arc(headX - 0.8, 0, hr * 1.0, Math.PI * 0.38, Math.PI * 1.62);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(headX - hr * 0.96, 0, 3.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = profile.hairHighlight;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(headX - hr * 0.96, 0, 2.1, Math.PI * 0.7, Math.PI * 1.5);
+        ctx.stroke();
+        break;
+      }
+      case "braid": {
+        ctx.beginPath();
+        ctx.arc(headX - 0.6, 0, hr * 1.02, Math.PI * 0.32, Math.PI * 1.68);
+        ctx.closePath();
+        ctx.fill();
+        // Braided tail segments
+        for (let i = 0; i < 3; i++) {
+          const bx = headX - hr - 1.8 - i * 2.5;
+          const by = sway * (0.28 + i * 0.2);
+          ctx.beginPath();
+          ctx.ellipse(bx, by, 2.0, 1.5, 0.2 * (i % 2 ? 1 : -1), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case "messy": {
+        ctx.beginPath();
+        ctx.arc(headX - 0.7, 0, hr * 1.04, Math.PI * 0.32, Math.PI * 1.68);
+        ctx.closePath();
+        ctx.fill();
+        for (const a of [2.1, 2.6, 3.1, 3.65, 4.2]) {
+          ctx.beginPath();
+          ctx.ellipse(
+            headX - 0.4 + Math.cos(a) * hr * 0.85,
+            Math.sin(a) * hr * 0.85,
+            2.6,
+            1.6,
+            a,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+        ctx.strokeStyle = profile.hairHighlight;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(headX - 0.4, 0, hr * 0.62, Math.PI * 0.75, Math.PI * 1.3);
+        ctx.stroke();
+        break;
+      }
+      case "sidepart": {
+        ctx.beginPath();
+        ctx.arc(headX - 0.7, 0, hr * 1.0, Math.PI * 0.35, Math.PI * 1.65);
+        ctx.closePath();
+        ctx.fill();
+        // Parted highlight line
+        ctx.strokeStyle = profile.hairHighlight;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(headX - 5.2, -2.1);
+        ctx.lineTo(headX + 2.4, -3.1);
+        ctx.stroke();
+        break;
+      }
+      case "short":
+      default: {
+        ctx.beginPath();
+        ctx.arc(headX - 0.9, 0, hr * 0.98, Math.PI * 0.42, Math.PI * 1.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = profile.hairHighlight;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(headX - 0.9, 0, hr * 0.65, Math.PI * 0.85, Math.PI * 1.4);
+        ctx.stroke();
+        break;
+      }
+    }
+
+    ctx.restore();
+  }
+
+  static drawHeadwear(ctx, headX, hr, profile, accent, isAlert, isSuspicious) {
+    if (!profile.hatStyle || profile.hatStyle === "none") return;
+    ctx.save();
+
+    if (profile.hatStyle === "ranger_hat") {
+      // Wide-brimmed forest ranger hat
+      ctx.fillStyle = "#4d5d33";
+      ctx.strokeStyle = "#263018";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(headX - 0.3, 0, hr * 1.32, hr * 1.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Hat crown & band
+      ctx.fillStyle = "#3b4826";
+      ctx.beginPath();
+      ctx.ellipse(headX - 0.5, 0, hr * 0.84, hr * 0.88, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#854d0e";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(headX - 0.5, 0, hr * 0.86, hr * 0.9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Small brass pin
+      ctx.fillStyle = isAlert ? "#ef4444" : isSuspicious ? "#fbbf24" : "#facc15";
+      ctx.beginPath();
+      ctx.arc(headX + hr * 0.82, 0, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (profile.hatStyle === "hood") {
+      // Rugged hunter hood pulled forward over crown
+      ctx.fillStyle = profile.outfitSecondary;
+      ctx.strokeStyle = "#1c1917";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(headX - 0.6, 0, hr * 1.18, Math.PI * 0.34, Math.PI * 1.66);
+      ctx.quadraticCurveTo(headX + hr * 0.85, -hr * 0.72, headX + hr * 0.52, 0);
+      ctx.quadraticCurveTo(headX + hr * 0.85, hr * 0.72, headX + Math.cos(Math.PI * 0.34) * hr * 1.18, Math.sin(Math.PI * 0.34) * hr * 1.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Fur / accent trim along hood rim
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(headX - 0.2, 0, hr * 0.95, Math.PI * 0.45, Math.PI * 1.55, true);
+      ctx.stroke();
+    } else if (profile.hatStyle === "cap") {
+      // Tactical patrol officer cap with forward visor brim
+      ctx.fillStyle = profile.outfitSecondary;
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(headX - 0.4, 0, hr * 1.02, hr * 0.98, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Visor brim projecting forward (+X)
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.ellipse(headX + hr * 0.76, 0, 3.6, hr * 0.78, 0, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.fill();
+      // Small officer emblem on crown front
+      ctx.fillStyle = isAlert ? "#ef4444" : isSuspicious ? "#fbbf24" : accent;
+      ctx.beginPath();
+      ctx.arc(headX + hr * 0.46, 0, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
 
 /**
  * Loads connected SVG assets from ./assets/ with graceful fallback rendering.
@@ -417,23 +1040,16 @@ class MenuCharacterPreview {
     ctx.fill();
 
     const sprite = this.assets.get("player");
-    if (sprite) {
-      const size = 62;
-      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, 24, 0, Math.PI * 2);
-      ctx.fillStyle = "#0b1f2c";
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#22d3ee";
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(10, -5, 3, 0, Math.PI * 2);
-      ctx.arc(10, 5, 3, 0, Math.PI * 2);
-      ctx.fillStyle = "#10b981";
-      ctx.fill();
-    }
+    const previewProfile = HumanCharacterRenderer.buildProfile("player");
+    HumanCharacterRenderer.draw(ctx, previewProfile, {
+      walkPhase: this.time * 3.1,
+      idlePhase: this.time * 2.6,
+      isMoving: false,
+      runBlend: 0,
+      crouchBlend: 0,
+      scale: 2.05
+    });
+    void sprite;
 
     ctx.restore();
   }
@@ -837,8 +1453,10 @@ class Player {
     this.escapeProgress = 0;
     this.stance = PLAYER_STANCES.STANDING;
     this.crouchBlend = 0;
+    this.runBlend = 0;
     this.walkPhase = 0;
     this.idlePhase = 0;
+    this.profile = HumanCharacterRenderer.buildProfile("player");
     this.noiseRadius = 0;
     this.pulsePhase = 0;
     this.trailTimer = 0;
@@ -992,6 +1610,8 @@ class Player {
       this.stance = PLAYER_STANCES.HIDING;
     } else if (this.isSneaking) {
       this.stance = PLAYER_STANCES.CROUCHING;
+    } else if (this.isMoving && currentSpeed >= 182) {
+      this.stance = PLAYER_STANCES.RUNNING;
     } else if (this.isMoving) {
       this.stance = PLAYER_STANCES.WALKING;
     } else {
@@ -1005,14 +1625,18 @@ class Player {
 
     const targetCrouch = this.isSneaking ? 1 : 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * Math.min(1, dt * 12);
+    const targetRun = this.isMoving && !this.isSneaking && !this.isHiding
+      ? CollisionSystem.clamp((currentSpeed - 115) / (this.baseSpeed - 115), 0, 1)
+      : 0;
+    this.runBlend += (targetRun - this.runBlend) * Math.min(1, dt * 10);
     this.idlePhase += dt * 3.2;
 
     if (this.isMoving) {
       const moveAngle = hasInput ? Math.atan2(move.y, move.x) : Math.atan2(this.vy, this.vx);
       const diff = CollisionSystem.normalizeAngle(moveAngle - this.angle);
       this.angle = CollisionSystem.normalizeAngle(this.angle + diff * Math.min(1, dt * 15));
-      this.walkPhase += dt * (currentSpeed * 0.085);
-      this.pulsePhase += dt * (this.isSneaking ? 4 : 8);
+      this.walkPhase += dt * (currentSpeed * (0.072 + this.runBlend * 0.028));
+      this.pulsePhase += dt * (this.isSneaking ? 4 : 8 + this.runBlend * 2.5);
       this.noiseRadius = this.isHiding ? 0 : this.isSneaking ? 34 : 78;
     } else {
       this.noiseRadius = Math.max(0, this.noiseRadius - dt * 180);
@@ -1120,79 +1744,37 @@ class Player {
       ctx.fill();
     }
 
-    // Directional animation offsets (stride swing + breathing)
-    const stride = this.isMoving ? Math.sin(this.walkPhase) : 0;
-    const sway = this.isMoving ? Math.cos(this.walkPhase) * 1.4 : 0;
+    // Directional animation offsets & human character rendering
     const breathe = this.isMoving ? 0 : Math.sin(this.idlePhase) * 0.025;
-    const scale = 1 - this.crouchBlend * 0.16 + breathe;
+    const scale = 1.08 - this.crouchBlend * 0.1 + breathe;
 
     ctx.save();
-    ctx.scale(scale, scale);
     if (this.escapeProgress > 0) {
       ctx.globalAlpha = Math.max(0, 1 - this.escapeProgress * 0.9);
       const lift = -this.escapeProgress * 18;
       ctx.translate(lift * Math.cos(-this.angle), lift * Math.sin(-this.angle));
     } else if (this.isHiding) {
-      ctx.globalAlpha = 0.62;
+      ctx.globalAlpha = 0.64;
     }
 
-    // Animated tactical boots (left & right stride along facing axis)
-    const footRange = this.isSneaking ? 4.2 : 6.5;
-    ctx.fillStyle = "#08141f";
-    ctx.strokeStyle = this.isSneaking ? "#10b981" : "#22d3ee";
-    ctx.lineWidth = 1.25;
-    // Left boot
-    ctx.beginPath();
-    ctx.ellipse(stride * footRange, -7.5, 5.2, 3.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Right boot
-    ctx.beginPath();
-    ctx.ellipse(-stride * footRange, 7.5, 5.2, 3.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    HumanCharacterRenderer.draw(ctx, this.profile || HumanCharacterRenderer.buildProfile("player"), {
+      walkPhase: this.walkPhase,
+      idlePhase: this.idlePhase,
+      isMoving: this.isMoving,
+      runBlend: this.runBlend,
+      crouchBlend: this.crouchBlend,
+      isHiding: this.isHiding,
+      isSneaking: this.isSneaking,
+      accentOverride: this.isHiding ? "#34d399" : this.isSneaking ? "#10b981" : "#22d3ee",
+      scale
+    });
+    void assets;
 
-    // Flowing stealth cloak / gear pack behind shoulders
+    // Subtle crisp forward directional indicator chevron
     ctx.beginPath();
-    ctx.moveTo(-4, -11 + sway * 0.4);
-    ctx.quadraticCurveTo(-17 - Math.abs(stride) * 2.5, sway, -4, 11 + sway * 0.4);
-    ctx.closePath();
-    ctx.fillStyle = this.isHiding ? "#052e26" : "#0b2234";
-    ctx.fill();
-    ctx.strokeStyle = this.isSneaking ? "rgba(16, 185, 129, 0.7)" : "rgba(34, 211, 238, 0.65)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Torso & shoulders (rotates subtly with stride)
-    ctx.save();
-    ctx.rotate(stride * 0.07);
-    const sprite = assets.get("player");
-    if (sprite) {
-      const size = this.radius * 2.15;
-      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, this.radius * 0.92, 0, Math.PI * 2);
-      ctx.fillStyle = this.isSneaking ? "#064e3b" : "#0e7490";
-      ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = this.isSneaking ? "#10b981" : "#22d3ee";
-      ctx.stroke();
-    }
-
-    // Glowing dual stealth goggles + directional facing chevron
-    ctx.fillStyle = this.isHiding ? "#34d399" : this.isSneaking ? "#10b981" : "#67e8f9";
-    ctx.beginPath();
-    ctx.arc(7.5, -3.5, 2.1, 0, Math.PI * 2);
-    ctx.arc(7.5, 3.5, 2.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Crisp forward directional indicator chevron
-    ctx.beginPath();
-    ctx.moveTo(this.radius + 4, 0);
-    ctx.lineTo(this.radius - 1, -4);
-    ctx.lineTo(this.radius - 1, 4);
+    ctx.moveTo(this.radius + 5, 0);
+    ctx.lineTo(this.radius, -3.5);
+    ctx.lineTo(this.radius, 3.5);
     ctx.closePath();
     ctx.fillStyle = this.isSneaking ? "#34d399" : "#22d3ee";
     ctx.fill();
@@ -1215,13 +1797,85 @@ class Player {
 /**
  * Reusable Patrol Guard entity with waypoint patterns and occluded vision cones.
  */
+const HUMAN_GUARD_ROSTER = Object.freeze([
+  // 0: Forest Guard (Ranger Hat, olive coat, beard)
+  {
+    preset: "forest_guard",
+    label: "FOREST GUARD",
+    overrides: { skin: "#dfb08c", skinShade: "#b8825c", hair: "#4a3222", hairHighlight: "#6b4a33", hairStyle: "short", hatStyle: "ranger_hat", outfitPrimary: "#2f5233", outfitSecondary: "#1f3822", outfitAccent: "#a3e635", facialHair: true }
+  },
+  // 1: Hunter (Hooded russet cloak, quiver & bow, dark braid)
+  {
+    preset: "hunter",
+    label: "HUNTER",
+    overrides: { skin: "#c68e68", skinShade: "#9d6846", hair: "#261a14", hairHighlight: "#4a3327", hairStyle: "braid", hatStyle: "hood", outfitPrimary: "#6b3724", outfitSecondary: "#3e1e13", outfitAccent: "#f59e0b", scarfColor: "#b45309" }
+  },
+  // 2: Patrol Officer (Navy tactical uniform, patrol cap, sidepart)
+  {
+    preset: "patrol",
+    label: "PATROL",
+    overrides: { skin: "#f0c8a8", skinShade: "#cf9e7a", hair: "#2c221e", hairHighlight: "#544139", hairStyle: "sidepart", hatStyle: "cap", outfitPrimary: "#334155", outfitSecondary: "#1e293b", outfitAccent: "#fb7185" }
+  },
+  // 3: Female Forest Guard (No hat, messy auburn hair, moss vest)
+  {
+    preset: "forest_guard",
+    label: "FOREST GUARD",
+    overrides: { skin: "#e8be9e", skinShade: "#c4926c", hair: "#7c2d12", hairHighlight: "#b45309", hairStyle: "bun", hatStyle: "none", outfitPrimary: "#365314", outfitSecondary: "#1a2e05", outfitAccent: "#84cc16", scarfColor: "#65a30d" }
+  },
+  // 4: Stalker Hunter (Dark charcoal cloak, hood off, messy black hair)
+  {
+    preset: "hunter",
+    label: "HUNTER",
+    overrides: { skin: "#9e6b4b", skinShade: "#754b32", hair: "#171717", hairHighlight: "#404040", hairStyle: "messy", hatStyle: "none", outfitPrimary: "#44403c", outfitSecondary: "#292524", outfitAccent: "#fb923c", scarfColor: "#7c2d12", facialHair: true }
+  },
+  // 5: Citadel Patrol (Crimson-slate officer uniform, blonde ponytail, cap)
+  {
+    preset: "patrol",
+    label: "PATROL",
+    overrides: { skin: "#f2d2b6", skinShade: "#d4a882", hair: "#b0894c", hairHighlight: "#d6b57a", hairStyle: "ponytail", hatStyle: "cap", outfitPrimary: "#4c1d24", outfitSecondary: "#2c1115", outfitAccent: "#f43f5e", scarfColor: "#7f1d1d" }
+  },
+  // 6: Veteran Forest Guard (Dark skin, ranger hat, grey-brown beard)
+  {
+    preset: "forest_guard",
+    label: "FOREST GUARD",
+    overrides: { skin: "#8a5a3c", skinShade: "#633c24", hair: "#3f3f46", hairHighlight: "#71717a", hairStyle: "short", hatStyle: "ranger_hat", outfitPrimary: "#3f4f38", outfitSecondary: "#232e1e", outfitAccent: "#bef264", facialHair: true }
+  },
+  // 7: Crimson Hunter (Deep pine-crimson cloak, hood, silver hair fringe)
+  {
+    preset: "hunter",
+    label: "HUNTER",
+    overrides: { skin: "#e0b695", skinShade: "#b88a68", hair: "#52525b", hairHighlight: "#a1a1aa", hairStyle: "sidepart", hatStyle: "hood", outfitPrimary: "#1f4037", outfitSecondary: "#10241f", outfitAccent: "#f97316", scarfColor: "#9a3412" }
+  }
+]);
+
 class Guard {
-  constructor(config, worldBounds = null) {
+  constructor(config, worldBounds = null, meta = {}) {
     this.config = config;
     this.worldBounds = worldBounds || {
       width: GAME_CONFIG.WORLD_WIDTH,
       height: GAME_CONFIG.WORLD_HEIGHT
     };
+    const roleHint = (config.characterType || "").toLowerCase();
+    const idHint = (config.id || "").toLowerCase();
+    const levelOffset = ((meta.levelId || 1) - 1) * 2;
+    const guardIdx = meta.guardIndex || 0;
+    let rosterEntry = HUMAN_GUARD_ROSTER[(levelOffset + guardIdx) % HUMAN_GUARD_ROSTER.length];
+    if (roleHint === "hunter" || idHint.includes("hunter") || idHint.includes("stalker") || idHint.includes("interceptor")) {
+      const hunterPool = HUMAN_GUARD_ROSTER.filter((r) => r.preset === "hunter");
+      rosterEntry = hunterPool[guardIdx % hunterPool.length];
+    } else if (roleHint === "forest_guard" || idHint.includes("watch") || idHint.includes("warden")) {
+      const forestPool = HUMAN_GUARD_ROSTER.filter((r) => r.preset === "forest_guard");
+      rosterEntry = forestPool[guardIdx % forestPool.length];
+    } else if (roleHint === "patrol" || idHint.includes("patrol") || idHint.includes("sweep") || idHint.includes("sentinel")) {
+      const patrolPool = HUMAN_GUARD_ROSTER.filter((r) => r.preset === "patrol");
+      rosterEntry = patrolPool[guardIdx % patrolPool.length];
+    }
+    this.characterRole = rosterEntry.preset;
+    this.characterLabel = rosterEntry.label;
+    this.profile = HumanCharacterRenderer.buildProfile(rosterEntry.preset, {
+      ...rosterEntry.overrides,
+      ...(config.appearance || {})
+    });
     this.radius = 16;
     this.speed = config.speed || 95;
     this.fov = config.fov || Math.PI / 3;
@@ -1305,6 +1959,7 @@ class Guard {
     this.angle = Math.atan2(next.y - start.y, next.x - start.x);
     this.walkPhase = 0;
     this.idlePhase = 0;
+    this.runBlend = 0;
     this.isMoving = false;
     this.obstacleDetected = false;
     this.stuckTimer = 0;
@@ -1647,8 +2302,12 @@ class Guard {
 
     const actualSpeed = Math.hypot(this.vx, this.vy);
     this.isMoving = actualSpeed > 6;
+    const targetRun = this.isMoving && (this.state === GUARD_STATES.ALERT || this.state === GUARD_STATES.SUSPICIOUS)
+      ? CollisionSystem.clamp((actualSpeed - this.speed * 0.72) / (this.speed * 0.45), 0, 1)
+      : CollisionSystem.clamp((actualSpeed - this.speed * 0.92) / (this.speed * 0.35), 0, 0.35);
+    this.runBlend += (targetRun - this.runBlend) * Math.min(1, dt * 8);
     if (this.isMoving) {
-      this.walkPhase += dt * (actualSpeed * 0.095);
+      this.walkPhase += dt * (actualSpeed * (0.08 + this.runBlend * 0.025));
     }
 
     // Stuck detection & recovery when actively patrolling
@@ -1873,8 +2532,13 @@ class Guard {
   }
 
   renderBody(ctx, assets) {
-    const stride = this.isMoving ? Math.sin(this.walkPhase) : 0;
     const breathe = this.isMoving ? 0 : Math.sin(this.idlePhase) * 0.025;
+    const dirColor =
+      this.state === GUARD_STATES.ALERT
+        ? "#ef4444"
+        : this.state === GUARD_STATES.SUSPICIOUS
+          ? "#fbbf24"
+          : this.profile.outfitAccent || "#fb7185";
 
     ctx.save();
     ctx.translate(this.renderX, this.renderY);
@@ -1886,65 +2550,37 @@ class Guard {
     ctx.fill();
 
     ctx.rotate(this.angle);
-    ctx.scale(1 + breathe, 1 + breathe);
 
-    // Animated patrol boots
-    ctx.fillStyle = "#1a0b10";
-    ctx.strokeStyle = this.state === GUARD_STATES.SUSPICIOUS ? "#f59e0b" : "#f43f5e";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.ellipse(stride * 5.2, -8, 5, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(-stride * 5.2, 8, 5, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Detailed human guard / hunter / patrol officer
+    HumanCharacterRenderer.draw(ctx, this.profile, {
+      walkPhase: this.walkPhase,
+      idlePhase: this.idlePhase,
+      isMoving: this.isMoving,
+      runBlend: this.runBlend,
+      crouchBlend: 0,
+      isHiding: false,
+      isSneaking: false,
+      alertState: this.state,
+      accentOverride: dirColor,
+      scale: 1.06 + breathe
+    });
+    void assets;
 
-    // Guard body with subtle stride shoulder twist
-    ctx.save();
-    ctx.rotate(stride * 0.06);
-    const sprite = assets.get("guard");
-    if (sprite) {
-      const size = this.radius * 2.25;
-      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#4c1d24";
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = "#f43f5e";
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Visible facing direction flashlight emitter, forward sightline tick & directional chevron
-    const dirColor =
-      this.state === GUARD_STATES.ALERT
-        ? "#ef4444"
-        : this.state === GUARD_STATES.SUSPICIOUS
-          ? "#fbbf24"
-          : "#fb7185";
-
+    // Subtle forward sightline tick & directional indicator
     ctx.beginPath();
     ctx.moveTo(this.radius + 4, 0);
-    ctx.lineTo(this.radius + 15, 0);
+    ctx.lineTo(this.radius + 14, 0);
     ctx.strokeStyle = dirColor;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(this.radius + 8, 0);
-    ctx.lineTo(this.radius - 1, -5);
-    ctx.lineTo(this.radius - 1, 5);
+    ctx.moveTo(this.radius + 7, 0);
+    ctx.lineTo(this.radius - 1, -4);
+    ctx.lineTo(this.radius - 1, 4);
     ctx.closePath();
     ctx.fillStyle = dirColor;
     ctx.fill();
-
-    // Visor glow strip
-    ctx.fillStyle = this.state === GUARD_STATES.SUSPICIOUS ? "#fde047" : "#f59e0b";
-    ctx.fillRect(6, -5, 4, 10);
 
     ctx.restore();
 
@@ -3225,7 +3861,7 @@ class LevelSystem {
       collected: false
     }));
     const worldBounds = { width: W, height: H };
-    this.guards = def.guards.map((g) => new Guard(g, worldBounds));
+    this.guards = def.guards.map((g, idx) => new Guard(g, worldBounds, { levelId: def.id, guardIndex: idx }));
     this.doorOpenProgress = 0;
     return this.current;
   }
