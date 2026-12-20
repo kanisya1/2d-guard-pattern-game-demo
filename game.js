@@ -3256,6 +3256,21 @@ class LevelSystem {
     return true;
   }
 
+  getMissingExitRequirements() {
+    const missing = [];
+    const intelLeft = this.objectives.length - this.collectedCount();
+    if (intelLeft > 0) missing.push(`INTEL ${intelLeft}`);
+    if (this.current && this.current.requireAllKeys && this.keys.length > 0) {
+      const keysLeft = this.keys.length - this.collectedKeyCount();
+      if (keysLeft > 0) missing.push(`KEY ${keysLeft}`);
+    }
+    if (this.current && this.current.requireAllSwitches && this.switches.length > 0) {
+      const swLeft = this.switches.length - this.activatedSwitchCount();
+      if (swLeft > 0) missing.push(`SW ${swLeft}`);
+    }
+    return missing;
+  }
+
   findInteractTarget(player) {
     // 0. If currently inside a stealth locker, allow exiting immediately via Interact
     if (player.hiddenLocker) {
@@ -5669,6 +5684,7 @@ class GameEngine {
     this.timeoutGameOver = false;
     this.laserTripGameOver = false;
     this.nearbyDangerLaser = null;
+    this.atLockedExit = false;
     this.cautionToneCooldown = 0;
     this.sensorScrambleTimer = 0;
     this.lastMaxGuardState = GUARD_STATES.PATROL;
@@ -5931,6 +5947,7 @@ class GameEngine {
 
     // Check active & approaching laser security zones with solid barrier prevention
     this.nearbyDangerLaser = null;
+    this.atLockedExit = false;
     if (!this.player.hiddenLocker) {
       for (const lz of this.levels.laserZones) {
         const closestX = CollisionSystem.clamp(this.player.x, lz.x, lz.x + lz.w);
@@ -6083,10 +6100,9 @@ class GameEngine {
     }
 
     // Check extraction completion (triggers escape animation before overlay)
-    if (
-      this.levels.allObjectivesCollected() &&
-      CollisionSystem.circleCenterInRect(this.player, this.levels.current.exitZone)
-    ) {
+    const inExitZone = CollisionSystem.circleCenterInRect(this.player, this.levels.current.exitZone);
+    this.atLockedExit = inExitZone && !this.levels.allObjectivesCollected();
+    if (this.levels.allObjectivesCollected() && inExitZone) {
       this.timer.pause();
       this.input.clearMovementInputs();
       this.activeInteractTarget = null;
@@ -6214,6 +6230,14 @@ class GameEngine {
       badge.textContent = this.nearbyDangerLaser.active ? "LASER DANGER" : "LASER WARNING";
       badge.classList.add("status-caution");
       this.canvasFrame.classList.add("state-caution");
+    } else if (this.atLockedExit) {
+      const missing = this.levels.getMissingExitRequirements();
+      badge.textContent = missing.length > 0 ? `EXIT LOCKED: ${missing.join(" · ")}` : "EXIT LOCKED";
+      badge.classList.add("status-caution");
+      this.canvasFrame.classList.add("state-caution");
+    } else if (this.state === GAME_STATES.PLAYING && this.levels.allObjectivesCollected()) {
+      badge.textContent = "EXIT UNLOCKED";
+      badge.classList.add("status-hidden");
     } else {
       badge.textContent = this.player.stance;
       badge.classList.add("status-hidden");
@@ -6299,10 +6323,10 @@ class GameEngine {
       d.btnSecondaryAction.textContent = "RESTART";
     } else if (state === GAME_STATES.VICTORY) {
       d.overlayCard.classList.add("is-success");
-      d.overlayEyebrow.textContent = "OPERATION G0329 // COMPLETE";
-      d.overlayTitle.textContent = "INFILTRATION SUCCESSFUL";
+      d.overlayEyebrow.textContent = `${sectorLabel} // FINAL MISSION COMPLETE`;
+      d.overlayTitle.textContent = "OPERATION COMPLETE — VICTORY";
       d.overlayMessage.textContent =
-        "Every facility sector has been cleared with full extraction.";
+        "All final objectives secured and extraction confirmed. Every facility sector has been cleared.";
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
       d.overlayTime.textContent = this.timer.formatTime();
