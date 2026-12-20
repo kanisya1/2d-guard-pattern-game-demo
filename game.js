@@ -2907,7 +2907,7 @@ const LEVEL_DEFINITIONS = [
     ],
     movingBarriers: [
       { id: "barrier-6a", x: 200, y: 286, w: 24, h: 48, axis: "y", pattern: "pingpong", range: 170, speed: 1.5, phase: 0.1, label: "SEAL BARRIER" },
-      { id: "barrier-6b", x: 734, y: 495, w: 52, h: 22, axis: "x", pattern: "pulse", range: 96, speed: 1.45, phase: 0.9, label: "NEXUS SWEEP" },
+      { id: "barrier-6b", x: 734, y: 495, w: 52, h: 22, axis: "x", pattern: "pulse", range: 84, speed: 1.38, phase: 0.9, label: "NEXUS SWEEP" },
       { id: "barrier-6c", x: 1030, y: 130, w: 28, h: 28, pattern: "patrol-rect", rangeX: 110, rangeY: 110, speed: 1.05, phase: 0.4, label: "CRYPT DRONE" },
       { id: "barrier-6d", x: 1020, y: 505, w: 46, h: 22, axis: "x", pattern: "sine", range: 120, speed: 1.55, phase: 1.6, label: "ARMORY SLIDE" }
     ],
@@ -2957,15 +2957,16 @@ const LEVEL_DEFINITIONS = [
       { id: "bonus-6e", x: 1358, y: 120, points: 250, label: "CROWN" }
     ],
     laserZones: [
-      { id: "laser-6w", x: 567, y: 334, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.3, offDuration: 1.8, phaseOffset: 0.2, switchId: "sw-6w", label: "LASER W1" },
-      { id: "laser-6n", x: 642, y: 196, w: 236, h: 16, orientation: "horizontal", active: true, onDuration: 2.5, offDuration: 1.9, phaseOffset: 0.8, switchId: "sw-6n", label: "LASER N2" },
-      { id: "laser-6s", x: 935, y: 532, w: 18, h: 104, orientation: "vertical", active: true, onDuration: 2.4, offDuration: 1.7, phaseOffset: 1.3, switchId: "sw-6s", label: "LASER S3" },
-      { id: "laser-6v", x: 1298, y: 260, w: 106, h: 16, orientation: "horizontal", active: true, onDuration: 2.2, offDuration: 1.9, phaseOffset: 0.5, switchId: "sw-6n", label: "HELIPAD V" }
+      { id: "laser-6w", x: 567, y: 334, w: 18, h: 132, orientation: "vertical", active: true, onDuration: 2.3, offDuration: 1.9, phaseOffset: 0.0, switchId: "sw-6w", label: "LASER W1" },
+      { id: "laser-6n", x: 642, y: 196, w: 236, h: 16, orientation: "horizontal", active: true, onDuration: 2.4, offDuration: 2.0, phaseOffset: 1.1, switchId: "sw-6n", label: "LASER N2" },
+      { id: "laser-6s", x: 935, y: 532, w: 18, h: 104, orientation: "vertical", active: true, onDuration: 2.4, offDuration: 1.9, phaseOffset: 2.1, switchId: "sw-6s", label: "LASER S3" },
+      { id: "laser-6v", x: 1298, y: 260, w: 106, h: 16, orientation: "horizontal", active: true, onDuration: 2.2, offDuration: 2.0, phaseOffset: 0.6, switchId: "sw-6v", label: "HELIPAD V" }
     ],
     switches: [
       { id: "sw-6w", x: 265, y: 315, w: 26, h: 26, targetLaserId: "laser-6w", activated: false, label: "SW-WEST" },
       { id: "sw-6n", x: 862, y: 92, w: 26, h: 26, targetLaserId: "laser-6n", activated: false, label: "SW-NORTH" },
-      { id: "sw-6s", x: 862, y: 575, w: 26, h: 26, targetLaserId: "laser-6s", activated: false, label: "SW-SOUTH" }
+      { id: "sw-6s", x: 862, y: 575, w: 26, h: 26, targetLaserId: "laser-6s", activated: false, label: "SW-SOUTH" },
+      { id: "sw-6v", x: 1185, y: 382, w: 26, h: 26, targetLaserId: "laser-6v", activated: false, label: "SW-VAULT" }
     ],
     guards: [
       {
@@ -3038,7 +3039,7 @@ const LEVEL_DEFINITIONS = [
         visionRange: 214,
         detectionRate: 1.8,
         suspicionDecay: 0.5,
-        pauseDuration: 0.38
+        pauseDuration: 0.45
       },
       {
         id: "s6-crypt-hunter",
