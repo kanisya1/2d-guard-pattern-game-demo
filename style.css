@@ -903,6 +903,65 @@ body {
   letter-spacing: 0.06em;
 }
 
+.overlay-card.is-victory {
+  border-color: rgba(251, 191, 36, 0.6);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.72),
+    0 0 38px rgba(251, 191, 36, 0.2),
+    0 0 18px rgba(16, 185, 129, 0.16);
+}
+
+.overlay-achievements {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.45rem;
+  margin-bottom: 0.95rem;
+}
+
+.overlay-achievements[hidden] {
+  display: none;
+}
+
+.achievement-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  padding: 0.42rem 0.52rem;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  text-align: left;
+  opacity: 0.6;
+}
+
+.achievement-chip.is-unlocked {
+  opacity: 1;
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.achievement-chip-title {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.achievement-chip.is-unlocked .achievement-chip-title {
+  color: #fde68a;
+}
+
+.achievement-chip-desc {
+  font-size: 0.62rem;
+  line-height: 1.25;
+  color: #64748b;
+}
+
+.achievement-chip.is-unlocked .achievement-chip-desc {
+  color: #cbd5e1;
+}
+
 .overlay-eyebrow {
   font-family: var(--font-mono);
   font-size: 0.72rem;

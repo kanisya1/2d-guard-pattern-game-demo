@@ -28,6 +28,8 @@ const GAME_CONFIG = Object.freeze({
   UNLOCKED_LEVEL_KEY: "guard_pattern_g0329_unlocked_level",
   OBJECTIVE_PROGRESS_KEY: "guard_pattern_g0329_sector_progress",
   CLAIMED_BONUSES_KEY: "guard_pattern_g0329_claimed_bonuses",
+  ACHIEVEMENTS_KEY: "guard_pattern_g0329_achievements",
+  CAMPAIGN_COMPLETE_KEY: "guard_pattern_g0329_campaign_complete",
   MAX_DT: 0.05
 });
 
@@ -4792,6 +4794,8 @@ class ScoreSystem {
     this.highScore = this.loadHighScore();
     this.clearedSectors = this.loadClearedSectors();
     this.unlockedLevel = this.loadUnlockedLevel();
+    this.achievements = this.loadAchievements();
+    this.campaignCompleted = this.loadCampaignCompleted();
     this.wasDetectedThisSector = false;
     this.sectorActionScore = 0;
     this.lastBreakdown = {
@@ -4874,6 +4878,95 @@ class ScoreSystem {
     }
   }
 
+  loadAchievements() {
+    try {
+      const raw = localStorage.getItem(GAME_CONFIG.ACHIEVEMENTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  unlockAchievement(id) {
+    if (!this.achievements) {
+      this.achievements = this.loadAchievements();
+    }
+    if (this.achievements.includes(id)) return false;
+    this.achievements.push(id);
+    try {
+      localStorage.setItem(GAME_CONFIG.ACHIEVEMENTS_KEY, JSON.stringify(this.achievements));
+    } catch {
+      // Ignore storage errors
+    }
+    return true;
+  }
+
+  hasAchievement(id) {
+    return Array.isArray(this.achievements) && this.achievements.includes(id);
+  }
+
+  loadCampaignCompleted() {
+    try {
+      return localStorage.getItem(GAME_CONFIG.CAMPAIGN_COMPLETE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  markCampaignCompleted() {
+    this.campaignCompleted = true;
+    try {
+      localStorage.setItem(GAME_CONFIG.CAMPAIGN_COMPLETE_KEY, "true");
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  evaluateVictoryAchievements({ totalLevels, elapsedSeconds, parTime, bonusStats, rank }) {
+    const definitions = [
+      {
+        id: "ghost-operative",
+        title: "GHOST OPERATIVE",
+        desc: "Cleared unseen",
+        met: !this.wasDetectedThisSector
+      },
+      {
+        id: "speed-runner",
+        title: "SPEED RUNNER",
+        desc: "Beat par time",
+        met: elapsedSeconds <= parTime
+      },
+      {
+        id: "treasure-hunter",
+        title: "TREASURE HUNTER",
+        desc: "All bonus items",
+        met: Boolean(bonusStats && bonusStats.total > 0 && bonusStats.collected >= bonusStats.total)
+      },
+      {
+        id: "citadel-master",
+        title: "CITADEL MASTER",
+        desc: "Earned RANK S",
+        met: rank === "S"
+      },
+      {
+        id: "full-clear",
+        title: "FULL CLEAR",
+        desc: `All ${totalLevels} sectors`,
+        met: this.clearedSectors.length >= totalLevels
+      }
+    ];
+    for (const def of definitions) {
+      if (def.met) {
+        this.unlockAchievement(def.id);
+      }
+    }
+    return definitions.map((def) => ({
+      ...def,
+      unlocked: this.hasAchievement(def.id) || def.met
+    }));
+  }
+
   isBonusClaimed(bonusId) {
     if (!this.claimedBonuses) {
       this.claimedBonuses = this.loadClaimedBonuses();
@@ -4903,6 +4996,8 @@ class ScoreSystem {
     this.highScore = 0;
     this.clearedSectors = [];
     this.claimedBonuses = [];
+    this.achievements = [];
+    this.campaignCompleted = false;
     this.unlockedLevel = 1;
     this.wasDetectedThisSector = false;
     this.sectorActionScore = 0;
@@ -4921,6 +5016,8 @@ class ScoreSystem {
       localStorage.removeItem(GAME_CONFIG.CLEARED_SECTORS_KEY);
       localStorage.removeItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY);
       localStorage.removeItem(GAME_CONFIG.CLAIMED_BONUSES_KEY);
+      localStorage.removeItem(GAME_CONFIG.ACHIEVEMENTS_KEY);
+      localStorage.removeItem(GAME_CONFIG.CAMPAIGN_COMPLETE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -5150,8 +5247,10 @@ class GameEngine {
       breakStealth: document.getElementById("breakStealth"),
       breakTotal: document.getElementById("breakTotal"),
       breakRank: document.getElementById("breakRank"),
+      overlayAchievements: document.getElementById("overlayAchievements"),
       btnPrimaryAction: document.getElementById("btnPrimaryAction"),
       btnSecondaryAction: document.getElementById("btnSecondaryAction"),
+      btnOverlayFinish: document.getElementById("btnOverlayFinish"),
       btnOverlayMenu: document.getElementById("btnOverlayMenu"),
       touchControls: document.getElementById("touchControls"),
       btnTouchInteract: document.getElementById("btnTouchInteract"),
@@ -5251,6 +5350,14 @@ class GameEngine {
     // Gameplay overlay buttons
     this.dom.btnPrimaryAction.addEventListener("click", () => this.handlePrimaryAction());
     this.dom.btnSecondaryAction.addEventListener("click", () => this.restartSector());
+    if (this.dom.btnOverlayFinish) {
+      this.dom.btnOverlayFinish.addEventListener("click", () => {
+        this.audio.playMenuClick();
+        this.scoreSystem.markCampaignCompleted();
+        this.renderLevelSelectCards();
+        this.openMainMenu("levels");
+      });
+    }
     this.dom.btnOverlayMenu.addEventListener("click", () => {
       this.audio.playMenuClick();
       this.openMainMenu("home");
@@ -6250,9 +6357,15 @@ class GameEngine {
     d.overlayStats.hidden = true;
     d.overlayBreakdown.hidden = true;
     d.overlayUnlockBanner.hidden = true;
+    if (d.overlayAchievements) {
+      d.overlayAchievements.hidden = true;
+    }
     d.btnSecondaryAction.hidden = true;
+    if (d.btnOverlayFinish) {
+      d.btnOverlayFinish.hidden = true;
+    }
     d.btnOverlayMenu.hidden = false;
-    d.overlayCard.classList.remove("is-alert", "is-success");
+    d.overlayCard.classList.remove("is-alert", "is-success", "is-victory");
 
     const sectorLabel = `${this.levels.current.code}: ${this.levels.current.name}`;
     const b = this.scoreSystem.lastBreakdown;
@@ -6322,11 +6435,15 @@ class GameEngine {
       d.btnSecondaryAction.hidden = false;
       d.btnSecondaryAction.textContent = "RESTART";
     } else if (state === GAME_STATES.VICTORY) {
-      d.overlayCard.classList.add("is-success");
+      d.overlayCard.classList.add("is-success", "is-victory");
+      this.scoreSystem.markCampaignCompleted();
+      this.scoreSystem.saveHighScore();
       d.overlayEyebrow.textContent = `${sectorLabel} // FINAL MISSION COMPLETE`;
       d.overlayTitle.textContent = "OPERATION COMPLETE — VICTORY";
       d.overlayMessage.textContent =
-        "All final objectives secured and extraction confirmed. Every facility sector has been cleared.";
+        "All final objectives secured and extraction confirmed. Your score, unlocked levels, and achievements have been saved.";
+      d.overlayUnlockBanner.textContent = `CAMPAIGN COMPLETE — ALL ${this.levels.totalLevels} SECTORS UNLOCKED & SAVED`;
+      d.overlayUnlockBanner.hidden = false;
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
       d.overlayTime.textContent = this.timer.formatTime();
@@ -6347,9 +6464,34 @@ class GameEngine {
       if (d.breakRank) {
         d.breakRank.textContent = `RANK ${b.rank || "C"}`;
       }
+      if (d.overlayAchievements) {
+        const achievements = this.scoreSystem.evaluateVictoryAchievements({
+          totalLevels: this.levels.totalLevels,
+          elapsedSeconds: this.timer.elapsed,
+          parTime: this.levels.current.parTime,
+          bonusStats: {
+            collected: this.levels.collectedBonusCount(),
+            total: this.levels.bonusItems.length
+          },
+          rank: b.rank || "C"
+        });
+        d.overlayAchievements.innerHTML = achievements
+          .map(
+            (a) =>
+              `<div class="achievement-chip${a.unlocked ? " is-unlocked" : ""}">` +
+              `<span class="achievement-chip-title">${a.unlocked ? "★ " : ""}${a.title}</span>` +
+              `<span class="achievement-chip-desc">${a.desc}</span>` +
+              `</div>`
+          )
+          .join("");
+        d.overlayAchievements.hidden = false;
+      }
       d.btnPrimaryAction.textContent = "PLAY AGAIN";
       d.btnSecondaryAction.hidden = false;
-      d.btnSecondaryAction.textContent = "RESTART";
+      d.btnSecondaryAction.textContent = "REPLAY LEVEL 6";
+      if (d.btnOverlayFinish) {
+        d.btnOverlayFinish.hidden = false;
+      }
     }
   }
 
