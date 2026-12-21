@@ -1308,6 +1308,11 @@ body {
   color: #fde047;
 }
 
+.lives-pill .metric-value {
+  color: #fb7185;
+  letter-spacing: 0.08em;
+}
+
 .menu-coin-pill {
   display: inline-flex;
   align-items: center;

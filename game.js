@@ -45,9 +45,10 @@ const DAILY_REWARDS_SCHEDULE = Object.freeze([
     day: 7,
     coins: 600,
     label: "600 COINS",
-    bonus: "SPECIAL: Golden Ranger + 2 Cloak + 2 Speed!",
+    bonus: "SPECIAL: Golden Ranger + 1 Life + 2 Cloak + 2 Speed!",
     special: true,
     unlockOutfit: "outfit_gold",
+    extraLives: 1,
     gadget: { id: "cloak", qty: 2 },
     gadget2: { id: "speed", qty: 2 }
   }
@@ -82,7 +83,8 @@ const SHOP_CATALOG = Object.freeze({
   gadgets: [
     { id: "cloak", name: "Invisibility Cloak", desc: "Key 1: Invisible to guards for 6s", price: 120, icon: "👻", swatch: "#7c3aed", consumable: true },
     { id: "speed", name: "Speed Boost", desc: "Key 2: +55% sprint speed for 7s", price: 90, icon: "⚡", swatch: "#0284c7", consumable: true },
-    { id: "radar", name: "Detection Warning", desc: "Key 3: Radar pulse & -40% detection for 10s", price: 100, icon: "📡", swatch: "#059669", consumable: true }
+    { id: "radar", name: "Detection Warning", desc: "Key 3: Radar pulse & -40% detection for 10s", price: 100, icon: "📡", swatch: "#059669", consumable: true },
+    { id: "life", name: "Extra Life (+1 ♥)", desc: "Auto-revives you when out of lives!", price: 150, icon: "❤️", swatch: "#be123c", consumable: true }
   ]
 });
 
@@ -112,7 +114,8 @@ class EconomySystem {
       gadgets: {
         cloak: 1,
         speed: 1,
-        radar: 1
+        radar: 1,
+        life: 0
       },
       dailyStreak: 0,
       lastClaimDate: ""
@@ -132,7 +135,8 @@ class EconomySystem {
         gadgets: {
           cloak: Math.max(0, parseInt(parsed.gadgets?.cloak ?? def.gadgets.cloak, 10) || 0),
           speed: Math.max(0, parseInt(parsed.gadgets?.speed ?? def.gadgets.speed, 10) || 0),
-          radar: Math.max(0, parseInt(parsed.gadgets?.radar ?? def.gadgets.radar, 10) || 0)
+          radar: Math.max(0, parseInt(parsed.gadgets?.radar ?? def.gadgets.radar, 10) || 0),
+          life: Math.max(0, parseInt(parsed.gadgets?.life ?? def.gadgets.life, 10) || 0)
         },
         dailyStreak: Math.max(0, parseInt(parsed.dailyStreak, 10) || 0),
         lastClaimDate: typeof parsed.lastClaimDate === "string" ? parsed.lastClaimDate : ""
@@ -181,6 +185,9 @@ class EconomySystem {
     }
     if (reward.gadget2) {
       this.data.gadgets[reward.gadget2.id] = (this.data.gadgets[reward.gadget2.id] || 0) + reward.gadget2.qty;
+    }
+    if (reward.extraLives) {
+      this.data.gadgets.life = (this.data.gadgets.life || 0) + reward.extraLives;
     }
     if (reward.unlockOutfit && !this.data.owned.includes(reward.unlockOutfit)) {
       this.data.owned.push(reward.unlockOutfit);
@@ -3447,6 +3454,7 @@ const LEVEL_DEFINITIONS = [
     instruction: "Simple Forest Escape: collect 2 glowing forest relics and follow the sunlit trail to the green EXIT.",
     hint: "Use WASD/Arrows to move, Shift to sneak, and avoid the ranger vision cones!",
     parTime: 60,
+    timeLimit: 150,
     playerSpawn: { x: 82, y: 458 },
     exitZone: { x: 856, y: 44, w: 68, h: 68 },
     checkpoints: [
@@ -6958,6 +6966,8 @@ class GameEngine {
       hudBonus: document.getElementById("hudBonus"),
       hudScore: document.getElementById("hudScore"),
       hudCoins: document.getElementById("hudCoins"),
+      hudLives: document.getElementById("hudLives"),
+      hudLivesPill: document.getElementById("hudLivesPill"),
       menuCoins: document.getElementById("menuCoins"),
       shopCoins: document.getElementById("shopCoins"),
       hudTimerPill: document.getElementById("hudTimerPill"),
@@ -7074,6 +7084,9 @@ class GameEngine {
     this.escapeTimer = 0;
     this.activeInteractTarget = null;
     this.confirmResetArmed = false;
+    this.maxLives = 3;
+    this.lives = this.maxLives;
+    this.respawnGraceTimer = 0;
   }
 
   init() {
@@ -7519,6 +7532,11 @@ class GameEngine {
       this.dom.dailyReadyBadge.hidden = !this.economy.canClaimDaily();
     }
     const g = this.economy.data.gadgets;
+    if (this.dom.hudLives) {
+      const hearts = "♥".repeat(Math.max(0, this.lives)) + "♡".repeat(Math.max(0, this.maxLives - this.lives));
+      const extraTag = (g.life || 0) > 0 ? ` +${g.life}` : "";
+      this.dom.hudLives.textContent = `${hearts}${extraTag}`;
+    }
     if (this.dom.gadgetCloakCount) this.dom.gadgetCloakCount.textContent = String(g.cloak || 0);
     if (this.dom.gadgetSpeedCount) this.dom.gadgetSpeedCount.textContent = String(g.speed || 0);
     if (this.dom.gadgetRadarCount) this.dom.gadgetRadarCount.textContent = String(g.radar || 0);
@@ -7859,6 +7877,71 @@ class GameEngine {
     this.escapeTimer = 0;
     this.activeInteractTarget = null;
     this.checkpointFlashTimer = 0;
+    this.lives = this.maxLives;
+    this.respawnGraceTimer = 0;
+  }
+
+  handleLoseLife(reason = "guard", sourceEntity = null) {
+    if (this.respawnGraceTimer > 0) return;
+
+    // Decrement 1 life
+    this.lives = Math.max(0, this.lives - 1);
+    let usedExtra = false;
+    if (this.lives === 0 && this.economy && this.economy.useGadget("life")) {
+      this.lives = 1;
+      usedExtra = true;
+    }
+
+    if (sourceEntity) {
+      this.renderer.triggerPulse(sourceEntity.renderX, sourceEntity.renderY, "239, 68, 68");
+    } else {
+      this.renderer.triggerPulse(this.player.renderX, this.player.renderY, "239, 68, 68");
+    }
+    this.audio.playAlert();
+
+    if (this.lives > 0) {
+      // Respawn safely at checkpoint or level spawn with brief grace invulnerability
+      const targetPos = this.levels.activeCheckpoint
+        ? { x: this.levels.activeCheckpoint.x, y: this.levels.activeCheckpoint.y }
+        : { x: this.levels.current.playerSpawn.x, y: this.levels.current.playerSpawn.y };
+      this.input.clearMovementInputs();
+      this.player.reset(targetPos);
+      this.applyEquippedAppearance();
+      for (const guard of this.levels.guards) {
+        guard.reset();
+        guard.computeVisionPolygon(this.levels.colliders);
+      }
+      this.renderer.updateCamera(this.player, this.levels, 0, true);
+      this.respawnGraceTimer = 2.2;
+      this.lastMaxGuardState = GUARD_STATES.PATROL;
+      this.maxSuspicion = 0;
+      const msg = usedExtra
+        ? "EXTRA LIFE USED! ♥"
+        : reason === "laser"
+          ? "LASER HIT! -1 LIFE"
+          : "CAUGHT! -1 LIFE";
+      this.renderer.showIntelToast(
+        msg,
+        `${this.lives} ${this.lives === 1 ? "life" : "lives"} remaining — watch the timer!`,
+        usedExtra ? "#34d399" : "#fb7185",
+        2.8
+      );
+      this.saveObjectiveProgress();
+      this.syncEconomyUI();
+      this.syncHUD(GUARD_STATES.PATROL);
+      return;
+    }
+
+    // All lives lost -> Game Over overlay
+    this.laserTripGameOver = reason === "laser";
+    this.timeoutGameOver = false;
+    this.state = GAME_STATES.CAUGHT;
+    this.timer.pause();
+    this.input.clearMovementInputs();
+    this.activeInteractTarget = null;
+    this.showOverlay(GAME_STATES.CAUGHT);
+    this.syncEconomyUI();
+    this.syncHUD(GUARD_STATES.ALERT);
   }
 
   respawnAtCheckpoint() {
@@ -8166,6 +8249,7 @@ class GameEngine {
     }
     this.cautionToneCooldown = Math.max(0, this.cautionToneCooldown - dt);
     this.sensorScrambleTimer = Math.max(0, this.sensorScrambleTimer - dt);
+    this.respawnGraceTimer = Math.max(0, (this.respawnGraceTimer || 0) - dt);
 
     const bounds = {
       width: this.levels.worldWidth,
@@ -8206,16 +8290,10 @@ class GameEngine {
           CollisionSystem.resolveCircleRect(this.player, lz);
           this.player.renderX = this.player.x;
           this.player.renderY = this.player.y;
-          this.laserTripGameOver = true;
-          this.state = GAME_STATES.CAUGHT;
-          this.timer.pause();
-          this.input.clearMovementInputs();
-          this.activeInteractTarget = null;
-          this.renderer.triggerPulse(this.player.renderX, this.player.renderY, "239, 68, 68");
-          this.audio.playAlert();
-          this.showOverlay(GAME_STATES.CAUGHT);
-          this.syncHUD(GUARD_STATES.ALERT);
-          return;
+          if (this.respawnGraceTimer <= 0) {
+            this.handleLoseLife("laser", null);
+            return;
+          }
         }
       }
     }
@@ -8338,17 +8416,10 @@ class GameEngine {
     }
 
     if (maxGuardState === GUARD_STATES.ALERT) {
-      this.state = GAME_STATES.CAUGHT;
-      this.timer.pause();
-      this.input.clearMovementInputs();
-      this.activeInteractTarget = null;
-      if (alertGuard) {
-        this.renderer.triggerPulse(alertGuard.renderX, alertGuard.renderY, "239, 68, 68");
+      if (this.respawnGraceTimer <= 0) {
+        this.handleLoseLife("guard", alertGuard);
+        return;
       }
-      this.audio.playAlert();
-      this.showOverlay(GAME_STATES.CAUGHT);
-      this.syncHUD(GUARD_STATES.ALERT);
-      return;
     }
 
     // Check extraction completion (triggers escape animation before overlay)
@@ -8538,27 +8609,21 @@ class GameEngine {
         d.overlayMessage.textContent =
           "Extraction window closed before all intel was secured. Use shortcuts and disable barriers to save time.";
       } else if (this.laserTripGameOver) {
-        d.overlayEyebrow.textContent = `LASER TRIPWIRE // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER — LASER BREACH";
+        d.overlayEyebrow.textContent = `ALL LIVES LOST // ${sectorLabel}`;
+        d.overlayTitle.textContent = "GAME OVER — OUT OF LIVES";
         d.overlayMessage.textContent =
-          "You crossed an active laser security grid. Locate and toggle the linked laser switch before passing.";
+          "An active laser took your last life. Restart the level, or buy Extra Lives in the Shop with coins!";
       } else {
-        d.overlayEyebrow.textContent = `DETECTION ALERT // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER — DETECTED";
+        d.overlayEyebrow.textContent = `ALL LIVES LOST // ${sectorLabel}`;
+        d.overlayTitle.textContent = "GAME OVER — OUT OF LIVES";
         d.overlayMessage.textContent =
-          "Security patrol locked onto your position. Use lockers, cover zones, and obstacles to break line of sight.";
+          "Guards took all 3 lives. Restart to try again, or earn Extra Lives from Daily Rewards & the Shop!";
       }
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
       d.overlayTime.textContent = this.timer.formatTime();
       d.overlayBest.textContent = this.scoreSystem.formatScore(this.scoreSystem.highScore);
-      if (this.levels.activeCheckpoint && !this.timeoutGameOver) {
-        d.btnPrimaryAction.textContent = "RETRY CHECKPOINT";
-        d.btnSecondaryAction.hidden = false;
-        d.btnSecondaryAction.textContent = "RESTART LEVEL";
-      } else {
-        d.btnPrimaryAction.textContent = "RESTART LEVEL";
-      }
+      d.btnPrimaryAction.textContent = "RESTART LEVEL";
     } else if (state === GAME_STATES.LEVEL_COMPLETE) {
       d.overlayCard.classList.add("is-success");
       d.overlayEyebrow.textContent = `${sectorLabel} // ESCAPE COMPLETE`;
