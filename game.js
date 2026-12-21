@@ -1163,6 +1163,42 @@ class AssetManager {
 /**
  * Manages persisted user settings (music, SFX, patrol visibility, touch controls).
  */
+const DIFFICULTY_PROFILES = Object.freeze({
+  easy: {
+    label: "EASY",
+    guardSpeedScale: 0.72,
+    visionScale: 0.78,
+    detectionScale: 0.58,
+    suspicionDecayScale: 1.35,
+    timeLimitScale: 1.5,
+    laserOnScale: 0.7,
+    laserOffScale: 1.35,
+    barrierSpeedScale: 0.7
+  },
+  normal: {
+    label: "NORMAL",
+    guardSpeedScale: 1.0,
+    visionScale: 1.0,
+    detectionScale: 1.0,
+    suspicionDecayScale: 1.0,
+    timeLimitScale: 1.0,
+    laserOnScale: 1.0,
+    laserOffScale: 1.0,
+    barrierSpeedScale: 1.0
+  },
+  hard: {
+    label: "HARD",
+    guardSpeedScale: 1.12,
+    visionScale: 1.08,
+    detectionScale: 1.22,
+    suspicionDecayScale: 0.85,
+    timeLimitScale: 0.9,
+    laserOnScale: 1.15,
+    laserOffScale: 0.85,
+    barrierSpeedScale: 1.15
+  }
+});
+
 class SettingsSystem {
   constructor() {
     this.defaults = {
@@ -1171,9 +1207,14 @@ class SettingsSystem {
       sfxEnabled: true,
       showPatrolPaths: true,
       dynamicLighting: true,
-      touchMode: "auto"
+      touchMode: "auto",
+      difficulty: "easy"
     };
     this.data = this.load();
+  }
+
+  getDifficultyProfile() {
+    return DIFFICULTY_PROFILES[this.data.difficulty] || DIFFICULTY_PROFILES.easy;
   }
 
   load() {
@@ -1187,7 +1228,8 @@ class SettingsSystem {
         sfxEnabled: typeof parsed.sfxEnabled === "boolean" ? parsed.sfxEnabled : this.defaults.sfxEnabled,
         showPatrolPaths: typeof parsed.showPatrolPaths === "boolean" ? parsed.showPatrolPaths : this.defaults.showPatrolPaths,
         dynamicLighting: typeof parsed.dynamicLighting === "boolean" ? parsed.dynamicLighting : this.defaults.dynamicLighting,
-        touchMode: ["auto", "on", "off"].includes(parsed.touchMode) ? parsed.touchMode : this.defaults.touchMode
+        touchMode: ["auto", "on", "off"].includes(parsed.touchMode) ? parsed.touchMode : this.defaults.touchMode,
+        difficulty: ["easy", "normal", "hard"].includes(parsed.difficulty) ? parsed.difficulty : this.defaults.difficulty
       };
     } catch {
       return { ...this.defaults };
@@ -2329,11 +2371,14 @@ class Guard {
       ...(config.appearance || {})
     });
     this.radius = 16;
-    this.speed = config.speed || 95;
+    this.baseSpeed = config.speed || 95;
+    this.speed = this.baseSpeed;
     this.fov = config.fov || Math.PI / 3;
     this.visionRange = config.visionRange || 175;
-    this.detectionRate = config.detectionRate ?? 1.45;
-    this.suspicionDecay = config.suspicionDecay ?? 0.65;
+    this.baseDetectionRate = config.detectionRate ?? 1.45;
+    this.detectionRate = this.baseDetectionRate;
+    this.baseSuspicionDecay = config.suspicionDecay ?? 0.65;
+    this.suspicionDecay = this.baseSuspicionDecay;
     this.pauseDuration = config.pauseDuration ?? 0.55;
     this.aiProfile = config.aiProfile || "standard";
     const isAdvanced = this.aiProfile === "advanced";
@@ -3599,7 +3644,8 @@ const LEVEL_DEFINITIONS = [
     walls: [
       { x: 190, y: 16, w: 32, h: 250 },
       { x: 190, y: 360, w: 32, h: 210 },
-      { x: 222, y: 218, w: 298, h: 32 },
+      { x: 222, y: 218, w: 120, h: 32 },
+      { x: 430, y: 218, w: 90, h: 32 },
       { x: 222, y: 480, w: 298, h: 32 },
       { x: 520, y: 16, w: 32, h: 154 },
       { x: 520, y: 270, w: 32, h: 242 },
@@ -3750,8 +3796,10 @@ const LEVEL_DEFINITIONS = [
     walls: [
       { x: 190, y: 16, w: 32, h: 240 },
       { x: 190, y: 464, w: 32, h: 240 },
-      { x: 222, y: 220, w: 320, h: 32 },
-      { x: 222, y: 468, w: 320, h: 32 },
+      { x: 222, y: 220, w: 112, h: 32 },
+      { x: 448, y: 220, w: 112, h: 32 },
+      { x: 222, y: 468, w: 112, h: 32 },
+      { x: 448, y: 468, w: 112, h: 32 },
       { x: 560, y: 16, w: 32, h: 170 },
       { x: 560, y: 290, w: 32, h: 140 },
       { x: 560, y: 534, w: 32, h: 170 },
@@ -4277,11 +4325,14 @@ class LevelSystem {
       ...b,
       baseX: b.x,
       baseY: b.y,
+      baseSpeed: b.speed || 1,
       phase: b.phase || 0,
       disabled: false
     }));
     this.laserZones = (def.laserZones || []).map((lz) => ({
       ...lz,
+      baseOnDuration: lz.onDuration || 0,
+      baseOffDuration: lz.offDuration || 0,
       active: lz.active !== false,
       switchDisabled: false,
       warning: false,
@@ -4316,6 +4367,25 @@ class LevelSystem {
     this.guards = def.guards.map((g, idx) => new Guard(g, worldBounds, { levelId: def.id, guardIndex: idx }));
     this.doorOpenProgress = 0;
     return this.current;
+  }
+
+  applyDifficultyProfile(profile) {
+    if (!profile) return;
+    for (const guard of this.guards) {
+      guard.speed = guard.baseSpeed * profile.guardSpeedScale;
+      guard.detectionRate = guard.baseDetectionRate * profile.detectionScale;
+      guard.suspicionDecay = guard.baseSuspicionDecay * profile.suspicionDecayScale;
+    }
+    for (const b of this.movingBarriers) {
+      b.speed = b.baseSpeed * profile.barrierSpeedScale;
+    }
+    for (const lz of this.laserZones) {
+      if (lz.baseOnDuration > 0 && lz.baseOffDuration > 0) {
+        lz.onDuration = lz.baseOnDuration * profile.laserOnScale;
+        lz.offDuration = lz.baseOffDuration * profile.laserOffScale;
+        lz.cycleTimer = lz.cycleTimer % (lz.onDuration + lz.offDuration);
+      }
+    }
   }
 
   collectedCount() {
@@ -6105,8 +6175,9 @@ class ScoreSystem {
   }
 
   unlockSector(sectorId) {
-    if (sectorId > this.unlockedLevel) {
-      this.unlockedLevel = sectorId;
+    const clampedId = Math.min(sectorId, LEVEL_DEFINITIONS.length);
+    if (clampedId > this.unlockedLevel) {
+      this.unlockedLevel = clampedId;
       try {
         localStorage.setItem(GAME_CONFIG.UNLOCKED_LEVEL_KEY, String(this.unlockedLevel));
       } catch {
@@ -6485,6 +6556,7 @@ class GameEngine {
       settingSfxToggle: document.getElementById("settingSfxToggle"),
       settingPatrolToggle: document.getElementById("settingPatrolToggle"),
       settingLightingToggle: document.getElementById("settingLightingToggle"),
+      settingDifficultyToggle: document.getElementById("settingDifficultyToggle"),
       settingTouchMode: document.getElementById("settingTouchMode"),
       settingResetData: document.getElementById("settingResetData"),
       btnExitReconnect: document.getElementById("btnExitReconnect"),
@@ -6715,6 +6787,24 @@ class GameEngine {
       this.applySettingsToUI();
     });
 
+    if (this.dom.settingDifficultyToggle) {
+      this.dom.settingDifficultyToggle.addEventListener("click", () => {
+        this.audio.unlock();
+        const order = ["easy", "normal", "hard"];
+        const next = order[(order.indexOf(this.settings.data.difficulty) + 1) % order.length];
+        this.settings.data.difficulty = next;
+        this.settings.save();
+        const profile = this.settings.getDifficultyProfile();
+        this.levels.applyDifficultyProfile(profile);
+        if (this.levels.current && this.levels.current.timeLimit) {
+          this.timer.setLimit(Math.round(this.levels.current.timeLimit * profile.timeLimitScale));
+        }
+        this.audio.playMenuClick();
+        this.applySettingsToUI();
+        this.syncHUD();
+      });
+    }
+
     this.dom.settingTouchMode.addEventListener("click", () => {
       this.audio.unlock();
       const order = ["auto", "on", "off"];
@@ -6805,6 +6895,13 @@ class GameEngine {
     this.dom.settingLightingToggle.textContent = s.dynamicLighting ? "DYNAMIC" : "STANDARD";
     this.dom.settingLightingToggle.setAttribute("aria-pressed", String(s.dynamicLighting));
 
+    // Difficulty toggle
+    if (this.dom.settingDifficultyToggle) {
+      const diffProfile = this.settings.getDifficultyProfile();
+      this.dom.settingDifficultyToggle.textContent = diffProfile.label;
+      this.dom.settingDifficultyToggle.setAttribute("aria-pressed", String(s.difficulty === "easy"));
+    }
+
     // Touch controls mode
     this.appShell.classList.remove("touch-force-on", "touch-force-off");
     if (s.touchMode === "on") {
@@ -6835,7 +6932,7 @@ class GameEngine {
       card.type = "button";
       card.className = `level-card${unlocked ? "" : " is-locked"}`;
       card.disabled = !unlocked;
-      const statusText = !unlocked ? "LOCKED" : cleared ? "CLEARED" : "READY";
+      const statusText = !unlocked ? "LOCKED" : cleared ? "CLEARED · REPLAY" : "READY";
       card.innerHTML = `
         <div class="level-card-top">
           <span>${def.code}</span>
@@ -6932,7 +7029,11 @@ class GameEngine {
     this.scoreSystem.resetRun();
     this.loadSector(index);
     if (targetDef) {
-      this.restoreObjectiveProgress(targetDef.id);
+      if (this.scoreSystem.clearedSectors.includes(targetDef.id)) {
+        this.clearObjectiveProgress();
+      } else {
+        this.restoreObjectiveProgress(targetDef.id);
+      }
     }
     this.state = GAME_STATES.PLAYING;
     this.closeMainMenu();
@@ -7031,6 +7132,8 @@ class GameEngine {
 
   loadSector(index, preserveRunScore = true) {
     const levelDef = this.levels.loadLevel(index);
+    const diffProfile = this.settings.getDifficultyProfile();
+    this.levels.applyDifficultyProfile(diffProfile);
     for (const item of this.levels.bonusItems) {
       item.alreadyClaimed = this.scoreSystem.isBonusClaimed(item.id);
     }
@@ -7047,7 +7150,9 @@ class GameEngine {
       this.scoreSystem.commitSectorStart();
     }
     this.timer.reset();
-    this.timer.setLimit(levelDef.timeLimit || null);
+    this.timer.setLimit(
+      levelDef.timeLimit ? Math.round(levelDef.timeLimit * diffProfile.timeLimitScale) : null
+    );
     this.timeoutGameOver = false;
     this.laserTripGameOver = false;
     this.nearbyDangerLaser = null;
@@ -7415,7 +7520,8 @@ class GameEngine {
     }
 
     // Update guards & evaluate stealth alert level
-    const visionScale = this.sensorScrambleTimer > 0 ? 0.78 : 1;
+    const diffProfile = this.settings.getDifficultyProfile();
+    const visionScale = (this.sensorScrambleTimer > 0 ? 0.78 : 1) * diffProfile.visionScale;
     let maxGuardState = GUARD_STATES.PATROL;
     let maxSuspicion = 0;
     let alertGuard = null;
@@ -7538,7 +7644,7 @@ class GameEngine {
     this.dom.hudLevel.textContent = `${lvlNum} / ${totalNum}`;
 
     if (this.levels.current && this.levels.current.requireAllSwitches && this.levels.switches.length > 0) {
-      this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} Â· SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
+      this.dom.hudIntel.textContent = `${this.levels.collectedCount()}/${this.levels.objectives.length} · SW ${this.levels.activatedSwitchCount()}/${this.levels.switches.length}`;
     } else {
       this.dom.hudIntel.textContent = `${this.levels.collectedCount()} / ${this.levels.objectives.length}`;
     }
@@ -7599,7 +7705,7 @@ class GameEngine {
       this.canvasFrame.classList.add("state-caution");
     } else if (this.atLockedExit) {
       const missing = this.levels.getMissingExitRequirements();
-      badge.textContent = missing.length > 0 ? `EXIT LOCKED: ${missing.join(" Â· ")}` : "EXIT LOCKED";
+      badge.textContent = missing.length > 0 ? `EXIT LOCKED: ${missing.join(" · ")}` : "EXIT LOCKED";
       badge.classList.add("status-caution");
       this.canvasFrame.classList.add("state-caution");
     } else if (this.state === GAME_STATES.PLAYING && this.levels.allObjectivesCollected()) {
@@ -7641,17 +7747,17 @@ class GameEngine {
       d.overlayCard.classList.add("is-alert");
       if (this.timeoutGameOver) {
         d.overlayEyebrow.textContent = `TIME EXPIRED // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER â€” TIME UP";
+        d.overlayTitle.textContent = "GAME OVER — TIME UP";
         d.overlayMessage.textContent =
           "Extraction window closed before all intel was secured. Use shortcuts and disable barriers to save time.";
       } else if (this.laserTripGameOver) {
         d.overlayEyebrow.textContent = `LASER TRIPWIRE // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER â€” LASER BREACH";
+        d.overlayTitle.textContent = "GAME OVER — LASER BREACH";
         d.overlayMessage.textContent =
           "You crossed an active laser security grid. Locate and toggle the linked laser switch before passing.";
       } else {
         d.overlayEyebrow.textContent = `DETECTION ALERT // ${sectorLabel}`;
-        d.overlayTitle.textContent = "GAME OVER â€” DETECTED";
+        d.overlayTitle.textContent = "GAME OVER — DETECTED";
         d.overlayMessage.textContent =
           "Security patrol locked onto your position. Use lockers, cover zones, and obstacles to break line of sight.";
       }
@@ -7668,7 +7774,7 @@ class GameEngine {
         "All intel secured and extraction confirmed through the exit door.";
       const nextDef = this.levels.definitions[this.levels.currentIndex + 1];
       if (nextDef) {
-        d.overlayUnlockBanner.textContent = `LEVEL ${nextDef.id} UNLOCKED: ${nextDef.code} â€” ${nextDef.name}`;
+        d.overlayUnlockBanner.textContent = `LEVEL ${nextDef.id} UNLOCKED: ${nextDef.code} — ${nextDef.name}`;
         d.overlayUnlockBanner.hidden = false;
       }
       d.overlayStats.hidden = false;
@@ -7699,10 +7805,10 @@ class GameEngine {
       this.scoreSystem.markCampaignCompleted();
       this.scoreSystem.saveHighScore();
       d.overlayEyebrow.textContent = `${sectorLabel} // FINAL MISSION COMPLETE`;
-      d.overlayTitle.textContent = "OPERATION COMPLETE â€” VICTORY";
+      d.overlayTitle.textContent = "OPERATION COMPLETE — VICTORY";
       d.overlayMessage.textContent =
         "All final objectives secured and extraction confirmed. Your score, unlocked levels, and achievements have been saved.";
-      d.overlayUnlockBanner.textContent = `CAMPAIGN COMPLETE â€” ALL ${this.levels.totalLevels} SECTORS UNLOCKED & SAVED`;
+      d.overlayUnlockBanner.textContent = `CAMPAIGN COMPLETE — ALL ${this.levels.totalLevels} SECTORS UNLOCKED & SAVED`;
       d.overlayUnlockBanner.hidden = false;
       d.overlayStats.hidden = false;
       d.overlayScore.textContent = this.scoreSystem.formatScore();
@@ -7739,7 +7845,7 @@ class GameEngine {
           .map(
             (a) =>
               `<div class="achievement-chip${a.unlocked ? " is-unlocked" : ""}">` +
-              `<span class="achievement-chip-title">${a.unlocked ? "â˜… " : ""}${a.title}</span>` +
+              `<span class="achievement-chip-title">${a.unlocked ? "★ " : ""}${a.title}</span>` +
               `<span class="achievement-chip-desc">${a.desc}</span>` +
               `</div>`
           )
