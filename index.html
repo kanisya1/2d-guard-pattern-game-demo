@@ -41,6 +41,10 @@
           <span class="metric-label">SCORE</span>
           <span class="metric-value" id="hudScore">0000</span>
         </div>
+        <div class="metric-pill coin-pill">
+          <span class="metric-label">COINS</span>
+          <span class="metric-value" id="hudCoins">0</span>
+        </div>
         <div class="metric-pill" id="hudTimerPill">
           <span class="metric-label" id="hudTimerLabel">TIME</span>
           <span class="metric-value" id="hudTimer">00:00.0</span>
@@ -89,6 +93,10 @@
                 <span>SYS.G0329 // ACTIVE</span>
               </div>
               <div class="menu-audio-strip">
+                <div class="menu-coin-pill" title="Spent in the Shop">
+                  <span class="coin-dot" aria-hidden="true"></span>
+                  <span id="menuCoins">0</span> COINS
+                </div>
                 <button type="button" class="menu-mini-btn" id="btnMenuMusic" aria-pressed="true">
                   MUSIC: ON
                 </button>
@@ -146,13 +154,23 @@
                   <span class="menu-btn-label">LEVEL SELECTION</span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#9656;</span>
                 </button>
-                <button type="button" class="menu-btn" id="btnMenuSettings">
+                <button type="button" class="menu-btn menu-btn-gold" id="btnMenuDaily">
                   <span class="menu-btn-index">03</span>
+                  <span class="menu-btn-label">DAILY REWARDS <span class="daily-ready-badge" id="dailyReadyBadge" hidden>CLAIM!</span></span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#9733;</span>
+                </button>
+                <button type="button" class="menu-btn" id="btnMenuShop">
+                  <span class="menu-btn-index">04</span>
+                  <span class="menu-btn-label">SHOP &amp; GADGETS</span>
+                  <span class="menu-btn-arrow" aria-hidden="true">&#9670;</span>
+                </button>
+                <button type="button" class="menu-btn" id="btnMenuSettings">
+                  <span class="menu-btn-index">05</span>
                   <span class="menu-btn-label">SETTINGS</span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#9656;</span>
                 </button>
                 <button type="button" class="menu-btn menu-btn-danger" id="btnMenuExit">
-                  <span class="menu-btn-index">04</span>
+                  <span class="menu-btn-index">06</span>
                   <span class="menu-btn-label">EXIT</span>
                   <span class="menu-btn-arrow" aria-hidden="true">&#215;</span>
                 </button>
@@ -169,6 +187,49 @@
                 <button type="button" class="menu-back-btn" id="btnLevelsBack">&#8592; BACK</button>
               </div>
               <div class="level-grid" id="levelSelectGrid"></div>
+            </div>
+
+            <!-- View 2.5: 7-Day Daily Rewards Calendar -->
+            <div class="menu-view menu-subview" id="menuViewDaily" hidden>
+              <div class="subview-header">
+                <div>
+                  <p class="menu-eyebrow">LOGIN STREAK BONUS</p>
+                  <h3 class="subview-title">7-DAY DAILY REWARDS</h3>
+                </div>
+                <button type="button" class="menu-back-btn" id="btnDailyBack">&#8592; BACK</button>
+              </div>
+              <p class="daily-status-line" id="dailyStatusText">Check in daily to earn bonus coins and the special Day 7 Reward!</p>
+              <div class="daily-grid" id="dailyRewardGrid"></div>
+              <div class="daily-actions">
+                <button type="button" class="primary-btn" id="btnClaimDaily">CLAIM TODAY'S REWARD</button>
+                <button type="button" class="secondary-btn" id="btnDailyOpenShop">OPEN SHOP</button>
+              </div>
+            </div>
+
+            <!-- View 2.6: Character, Outfit, Hairstyle, Accessory & Gadget Shop -->
+            <div class="menu-view menu-subview" id="menuViewShop" hidden>
+              <div class="subview-header">
+                <div>
+                  <p class="menu-eyebrow">ARMORY &amp; CUSTOMIZATION</p>
+                  <h3 class="subview-title">SHOP &amp; GADGETS</h3>
+                </div>
+                <div class="shop-header-right">
+                  <div class="menu-coin-pill">
+                    <span class="coin-dot" aria-hidden="true"></span>
+                    <span id="shopCoins">0</span> COINS
+                  </div>
+                  <button type="button" class="menu-back-btn" id="btnShopBack">&#8592; BACK</button>
+                </div>
+              </div>
+              <div class="shop-tabs" id="shopTabs" role="tablist" aria-label="Shop categories">
+                <button type="button" class="shop-tab is-active" data-cat="characters">CHARACTERS</button>
+                <button type="button" class="shop-tab" data-cat="outfits">OUTFITS</button>
+                <button type="button" class="shop-tab" data-cat="hairstyles">HAIRSTYLES</button>
+                <button type="button" class="shop-tab" data-cat="accessories">ACCESSORIES</button>
+                <button type="button" class="shop-tab" data-cat="gadgets">GADGETS</button>
+              </div>
+              <div class="shop-feedback" id="shopFeedback" hidden></div>
+              <div class="shop-grid" id="shopItemGrid"></div>
             </div>
 
             <!-- View 3: Settings -->
@@ -347,7 +408,7 @@
       </div>
 
       <div class="touch-action-cluster">
-        <button type="button" class="action-pad-btn action-pad-interact" id="btnTouchInteract" title="Interact with nearby terminal or cover (E)">
+        <button type="button" class="action-pad-btn action-pad-interact" id="btnTouchInteract" title="Interact with gates, terminals or cover (E / Enter)">
           INTERACT
         </button>
         <button type="button" class="action-pad-btn" id="btnTouchSneak" aria-pressed="false" title="Toggle Crouch / Hide in Cover (C / Shift)">
@@ -363,7 +424,16 @@
     <footer class="controls-footer" id="controlsFooter" aria-label="Control Indicators">
       <span class="ctrl-pill" id="indMove"><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
       <span class="ctrl-pill" id="indCrouch"><kbd>Shift</kbd> / <kbd>C</kbd> Crouch</span>
-      <span class="ctrl-pill" id="indInteract"><kbd>E</kbd> Interact</span>
+      <span class="ctrl-pill" id="indInteract"><kbd>E</kbd> / <kbd>Enter</kbd> Interact</span>
+      <button type="button" class="ctrl-pill gadget-btn" id="btnGadgetCloak" title="Temporary Invisibility (Key 1)">
+        <kbd>1</kbd> Cloak: <strong id="gadgetCloakCount">0</strong>
+      </button>
+      <button type="button" class="ctrl-pill gadget-btn" id="btnGadgetSpeed" title="Speed Boost (Key 2)">
+        <kbd>2</kbd> Speed: <strong id="gadgetSpeedCount">0</strong>
+      </button>
+      <button type="button" class="ctrl-pill gadget-btn" id="btnGadgetRadar" title="Detection Warning Pulse (Key 3)">
+        <kbd>3</kbd> Radar: <strong id="gadgetRadarCount">0</strong>
+      </button>
       <span class="ctrl-pill"><kbd>P</kbd> / <kbd>Space</kbd> Pause</span>
       <span class="ctrl-pill"><kbd>R</kbd> Restart</span>
       <span class="ctrl-pill"><kbd>B</kbd> Music</span>
